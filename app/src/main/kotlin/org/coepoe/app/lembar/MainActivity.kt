@@ -1,4 +1,4 @@
-package io.github.almang45.lembar
+package org.coepoe.app.lembar
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -17,7 +17,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
-import io.github.almang45.lembar.ui.theme.LembarTheme
+import org.coepoe.app.lembar.ui.theme.LembarTheme
 import kotlinx.serialization.Serializable
 
 @Serializable

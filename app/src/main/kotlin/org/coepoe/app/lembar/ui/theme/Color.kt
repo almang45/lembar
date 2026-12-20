@@ -1,4 +1,4 @@
-package io.github.almang45.lembar.ui.theme
+package org.coepoe.app.lembar.ui.theme
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme

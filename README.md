@@ -17,7 +17,7 @@ Prasyarat:
 ./gradlew assembleRelease            # APK release (R8 aktif), signed kalau signing tersedia
 ```
 
-Build debug memakai `applicationId` `io.github.almang45.lembar.debug`, jadi bisa terpasang berdampingan dengan release.
+Build debug memakai `applicationId` `org.coepoe.app.lembar.debug`, jadi bisa terpasang berdampingan dengan release.
 
 ## Release signing
 

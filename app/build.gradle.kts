@@ -29,14 +29,14 @@ if (releaseSigning == null) {
 }
 
 android {
-    namespace = "io.github.almang45.lembar"
+    namespace = "org.coepoe.app.lembar"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
         // Final: changing it later forces users to uninstall and lose their data.
-        applicationId = "io.github.almang45.lembar"
+        applicationId = "org.coepoe.app.lembar"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
