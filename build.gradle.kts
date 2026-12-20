@@ -6,4 +6,16 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.hilt) apply false
+    alias(libs.plugins.ktlint) apply false
+    alias(libs.plugins.detekt) apply false
+    alias(libs.plugins.sonarqube)
+}
+
+// SonarQube Cloud; the token comes from SONAR_TOKEN in CI only.
+sonar {
+    properties {
+        property("sonar.projectKey", "almang45_lembar")
+        property("sonar.organization", "almang45")
+        property("sonar.host.url", "https://sonarcloud.io")
+    }
 }
