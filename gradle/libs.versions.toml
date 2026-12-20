@@ -11,6 +11,9 @@ composeBom = "2026.12.00"
 navigationCompose = "2.10.2"
 serialization = "1.13.0"
 junit = "4.13.2"
+# 3.7 needs kotlin-stdlib 2.5; 3.6.x is the last line built on Kotlin 2.4.
+coil = "3.6.3"
+telephoto = "0.19.0"
 ktlintGradle = "15.0.1"
 ktlint = "1.8.0"
 # 2.0 alpha: the 1.23 line is built on Kotlin 2.0.21, far behind the Kotlin this project compiles with.
@@ -28,6 +31,8 @@ androidx-navigation-compose = { group = "androidx.navigation", name = "navigatio
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 hilt-compiler = { group = "com.google.dagger", name = "hilt-compiler", version.ref = "hilt" }
 kotlinx-serialization-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-core", version.ref = "serialization" }
+coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
+telephoto-zoomable-image-coil3 = { group = "me.saket.telephoto", name = "zoomable-image-coil3", version.ref = "telephoto" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

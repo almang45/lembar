@@ -18,6 +18,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.serialization.Serializable
+import org.coepoe.app.lembar.spike.WebtoonMode
+import org.coepoe.app.lembar.spike.WebtoonSpikeScreen
 import org.coepoe.app.lembar.ui.theme.LembarTheme
 
 @Serializable
@@ -28,6 +30,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Spike C: `am start -n <pkg>/org.coepoe.app.lembar.MainActivity --es spike LIST`.
+        val spike = intent.getStringExtra("spike")?.let(WebtoonMode::valueOf)
+        if (spike != null) {
+            setContent { WebtoonSpikeScreen(spike) }
+            return
+        }
         setContent {
             LembarTheme {
                 val navController = rememberNavController()

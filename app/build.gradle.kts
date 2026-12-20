@@ -111,6 +111,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    implementation(libs.coil.compose)
+    implementation(libs.telephoto.zoomable.image.coil3)
 
     testImplementation(libs.junit)
 }
