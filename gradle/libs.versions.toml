@@ -11,6 +11,10 @@ composeBom = "2026.12.00"
 navigationCompose = "2.10.2"
 serialization = "1.13.0"
 junit = "4.13.2"
+readium = "3.4.0"
+fragmentCompose = "1.9.2"
+desugarJdkLibs = "2.1.5"
+timber = "5.0.1"
 ktlintGradle = "15.0.1"
 ktlint = "1.8.0"
 # 2.0 alpha: the 1.23 line is built on Kotlin 2.0.21, far behind the Kotlin this project compiles with.
@@ -28,6 +32,12 @@ androidx-navigation-compose = { group = "androidx.navigation", name = "navigatio
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 hilt-compiler = { group = "com.google.dagger", name = "hilt-compiler", version.ref = "hilt" }
 kotlinx-serialization-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-core", version.ref = "serialization" }
+androidx-fragment-compose = { group = "androidx.fragment", name = "fragment-compose", version.ref = "fragmentCompose" }
+readium-shared = { group = "org.readium.kotlin-toolkit", name = "readium-shared", version.ref = "readium" }
+readium-streamer = { group = "org.readium.kotlin-toolkit", name = "readium-streamer", version.ref = "readium" }
+readium-navigator = { group = "org.readium.kotlin-toolkit", name = "readium-navigator", version.ref = "readium" }
+desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
+timber = { group = "com.jakewharton.timber", name = "timber", version.ref = "timber" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

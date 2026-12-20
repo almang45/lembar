@@ -1,52 +1,63 @@
 package org.coepoe.app.lembar
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
+import androidx.activity.viewModels
+import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.FragmentFactory
+import androidx.fragment.app.commitNow
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.serialization.Serializable
+import org.coepoe.app.lembar.spike.ReaderSpikeScreen
+import org.coepoe.app.lembar.spike.ReaderSpikeViewModel
 import org.coepoe.app.lembar.ui.theme.LembarTheme
-
-@Serializable
-private data object Home
+import org.readium.r2.navigator.epub.EpubNavigatorFactory
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.epub.EpubPreferences
+import org.readium.r2.shared.ExperimentalReadiumApi
+import timber.log.Timber
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private val spike: ReaderSpikeViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before super.onCreate: the FragmentManager re-creates the navigator there (rotation, process death).
+        supportFragmentManager.fragmentFactory = navigatorFactory()
         super.onCreate(savedInstanceState)
+        if (spike.state.value.publication == null) {
+            // After process death the restored navigator is Readium's dummy; drop it so Compose adds a real one.
+            val stale = supportFragmentManager.fragments.filterIsInstance<EpubNavigatorFragment>()
+            if (stale.isNotEmpty()) {
+                Timber.i("removing ${stale.size} restored dummy navigator(s)")
+                supportFragmentManager.commitNow(allowStateLoss = true) { stale.forEach(::remove) }
+            }
+            if (!spike.state.value.opening) spike.store.uri?.let(spike::open)
+        }
         enableEdgeToEdge()
         setContent {
             LembarTheme {
-                val navController = rememberNavController()
-                NavHost(navController = navController, startDestination = Home) {
-                    composable<Home> { HomeScreen() }
-                }
+                ReaderSpikeScreen(spike) { supportFragmentManager.fragmentFactory = navigatorFactory() }
             }
         }
     }
-}
 
-@Composable
-private fun HomeScreen() {
-    Surface(modifier = Modifier.fillMaxSize()) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineMedium,
-            )
-        }
+    @OptIn(ExperimentalReadiumApi::class)
+    private fun navigatorFactory(): FragmentFactory {
+        val publication = spike.state.value.publication ?: return EpubNavigatorFragment.createDummyFactory()
+        val locator = spike.store.locator
+        val createdAt = SystemClock.elapsedRealtime()
+        Timber.i("navigator factory initialLocator=${locator?.href} total=${locator?.locations?.totalProgression}")
+        return EpubNavigatorFactory(publication).createFragmentFactory(
+            initialLocator = locator,
+            initialPreferences = EpubPreferences(fontSize = spike.store.fontSize),
+            paginationListener =
+                object : EpubNavigatorFragment.PaginationListener {
+                    override fun onPageLoaded() {
+                        Timber.i("page loaded ${SystemClock.elapsedRealtime() - createdAt}ms after factory")
+                    }
+                },
+        )
     }
 }

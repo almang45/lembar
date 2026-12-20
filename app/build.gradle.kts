@@ -62,7 +62,7 @@ android {
     buildTypes {
         debug {
             // Lets debug and release builds sit side by side on one device.
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".spike" // spike only: avoids clashing with other jobs on the shared emulator
         }
         release {
             signingConfig = signingConfigs.findByName("release")
@@ -70,6 +70,11 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
+    }
+
+    compileOptions {
+        // Readium 3.x AARs require it (checkAarMetadata fails otherwise).
+        isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures {
@@ -111,6 +116,12 @@ dependencies {
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
+    implementation(libs.androidx.fragment.compose)
+    implementation(libs.readium.shared)
+    implementation(libs.readium.streamer)
+    implementation(libs.readium.navigator)
+    implementation(libs.timber)
 
     testImplementation(libs.junit)
 }
