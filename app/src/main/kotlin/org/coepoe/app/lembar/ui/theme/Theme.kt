@@ -1,4 +1,4 @@
-package io.github.almang45.lembar.ui.theme
+package org.coepoe.app.lembar.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme

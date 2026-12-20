@@ -1,4 +1,4 @@
-package io.github.almang45.lembar.ui.theme
+package org.coepoe.app.lembar.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.ExperimentalTextApi
@@ -6,7 +6,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import io.github.almang45.lembar.R
+import org.coepoe.app.lembar.R
 
 @OptIn(ExperimentalTextApi::class)
 private fun jakarta(weight: FontWeight) = Font(

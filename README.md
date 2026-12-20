@@ -14,8 +14,26 @@ Prasyarat:
 ```sh
 ./gradlew assembleDebug              # APK debug
 ./gradlew testDebugUnitTest lintDebug
-./gradlew assembleRelease            # APK release unsigned (R8 aktif)
+./gradlew assembleRelease            # APK release (R8 aktif), signed kalau signing tersedia
 ```
+
+Build debug memakai `applicationId` `org.coepoe.app.lembar.debug`, jadi bisa terpasang berdampingan dengan release.
+
+## Release signing
+
+Keystore dan password tidak pernah masuk repo. Gradle membaca signing release dengan urutan:
+
+1. **Env var (CI):** `LEMBAR_KEYSTORE_FILE` (path ke keystore, misalnya hasil decode secret base64), `LEMBAR_KEYSTORE_PASSWORD`, `LEMBAR_KEY_ALIAS`, `LEMBAR_KEY_PASSWORD`.
+2. **File properties lokal:** set `lembar.signing.properties=<path ke file>` di `~/.gradle/gradle.properties` (bukan di repo). File itu berisi:
+
+   ```properties
+   storeFile=<path absolut ke keystore>
+   storePassword=...
+   keyAlias=...
+   keyPassword=...
+   ```
+
+Kalau keduanya tidak ada, `assembleRelease` tetap jalan dan menghasilkan `app-release-unsigned.apk` dengan satu warning Gradle (misalnya untuk PR dari fork). Cek tanda tangan dengan `apksigner verify --print-certs <apk>`.
 
 ## Lisensi
 
