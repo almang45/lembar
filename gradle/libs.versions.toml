@@ -10,6 +10,11 @@ composeBom = "2026.12.00"
 navigationCompose = "2.10.2"
 serialization = "1.13.0"
 junit = "4.13.2"
+ktlintGradle = "15.0.1"
+ktlint = "1.8.0"
+# 2.0 alpha: the 1.23 line is built on Kotlin 2.0 and cannot analyse Kotlin 2.5 sources.
+detekt = "2.0.0-alpha.8"
+sonarqube = "7.6.0.18749"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -32,3 +37,6 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintGradle" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }
+sonarqube = { id = "org.sonarqube", version.ref = "sonarqube" }

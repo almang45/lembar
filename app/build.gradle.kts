@@ -6,6 +6,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.ktlint)
+    alias(libs.plugins.detekt)
 }
 
 // Release signing: env vars (CI) win, else a properties file outside the repo; neither means an unsigned release.
@@ -25,7 +27,9 @@ val releaseSigning: Properties? =
     }
 
 if (releaseSigning == null) {
-    logger.warn("Lembar: no release signing configured (LEMBAR_KEYSTORE_* or lembar.signing.properties); release APK will be unsigned.")
+    logger.warn(
+        "Lembar: no release signing configured (LEMBAR_KEYSTORE_* or lembar.signing.properties); release APK will be unsigned.",
+    )
 }
 
 android {
@@ -71,6 +75,25 @@ android {
     buildFeatures {
         compose = true
     }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+        // Every warning fails the build (covers Security and Correctness): lint's error DSL takes
+        // issue ids only, not categories.
+        warningsAsErrors = true
+        // These fire whenever a newer release ships, so they would break CI over time; Dependabot covers them.
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
+    }
+}
+
+ktlint {
+    version = libs.versions.ktlint.get()
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
 }
 
 kotlin {
