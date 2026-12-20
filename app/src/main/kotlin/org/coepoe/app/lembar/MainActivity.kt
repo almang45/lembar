@@ -17,8 +17,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
-import org.coepoe.app.lembar.ui.theme.LembarTheme
 import kotlinx.serialization.Serializable
+import org.coepoe.app.lembar.ui.theme.LembarTheme
 
 @Serializable
 private data object Home
