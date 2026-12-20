@@ -21,6 +21,18 @@ Prasyarat:
 
 Build debug memakai `applicationId` `org.coepoe.app.lembar.debug`, jadi bisa terpasang berdampingan dengan release.
 
+## Log
+
+Timber menulis satu objek JSON per baris (`ts`, `level`, `tag`, `msg`, `thread`, `error`) ke `files/logs/lembar.log` di storage internal app, maksimal 1 MB, lalu digulir ke `lembar.log.1` (jadi paling banyak 2 file). Build debug juga ke logcat; build release tidak mencatat level VERBOSE/DEBUG. Tidak ada analytics atau crash reporter pihak ketiga, dan log tidak boleh memuat rahasia (token, Auth Key, header, URL server).
+
+Ambil log build debug:
+
+```sh
+adb shell run-as org.coepoe.app.lembar.debug cat files/logs/lembar.log.1 files/logs/lembar.log > lembar.log
+```
+
+`cat` melapor error kalau `lembar.log.1` belum ada; itu wajar. `run-as` hanya bisa untuk build debuggable; build release tidak bisa dibaca lewat adb tanpa root.
+
 ## Release signing
 
 Keystore dan password tidak pernah masuk repo. Gradle membaca signing release dengan urutan:
