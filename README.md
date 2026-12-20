@@ -1,5 +1,7 @@
 # lembar
 
+[![CI](https://github.com/almang45/lembar/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/almang45/lembar/actions/workflows/ci.yml)
+
 Lembar adalah aplikasi pembaca Android untuk novel (EPUB) dan komik (CBZ/CBR/CB7) dari file lokal dan server Kavita pribadi, dengan sinkronisasi progress baca lewat Kavita.
 
 **Status:** F0, kerangka build. Acuan kerja ada di [PLAN.md](PLAN.md); [reader_app_plan.md](reader_app_plan.md) adalah plan lama yang disimpan sebagai riwayat.
@@ -13,7 +15,7 @@ Prasyarat:
 
 ```sh
 ./gradlew assembleDebug              # APK debug
-./gradlew testDebugUnitTest lintDebug
+./gradlew ktlintCheck detekt lintRelease testDebugUnitTest   # gate yang sama dengan CI
 ./gradlew assembleRelease            # APK release (R8 aktif), signed kalau signing tersedia
 ```
 
@@ -34,6 +36,23 @@ Keystore dan password tidak pernah masuk repo. Gradle membaca signing release de
    ```
 
 Kalau keduanya tidak ada, `assembleRelease` tetap jalan dan menghasilkan `app-release-unsigned.apk` dengan satu warning Gradle (misalnya untuk PR dari fork). Cek tanda tangan dengan `apksigner verify --print-certs <apk>`.
+
+## CI
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) berjalan di `pull_request`, push ke `master`, dan tag `v*`. Semua action di-pin ke commit SHA (Dependabot memperbaruinya tiap minggu).
+
+| Job | Isi |
+|---|---|
+| `lint` | `ktlintCheck`, `detekt`, `lintRelease` (semua warning Android Lint = error) |
+| `test` | `testDebugUnitTest` |
+| `build` | `assembleRelease` unsigned |
+| `codeql`, `gitleaks`, `sonar` | SAST: CodeQL `java-kotlin`, gitleaks (diff PR / seluruh riwayat saat push), quality gate SonarQube Cloud |
+| `apk` | `assembleRelease`, signed hanya saat push ke `master`/tag, diunggah sebagai artifact (14 hari) |
+
+Actions secrets yang dibutuhkan (nilai tidak pernah di repo):
+
+- `LEMBAR_KEYSTORE_BASE64`, `LEMBAR_KEYSTORE_PASSWORD`, `LEMBAR_KEY_ALIAS`, `LEMBAR_KEY_PASSWORD`: signing release, hanya dipakai di job `apk` untuk push.
+- `SONAR_TOKEN`: kalau belum di-set (atau PR dari fork), job `sonar` dilewati dengan notice.
 
 ## Lisensi
 
