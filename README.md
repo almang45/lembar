@@ -47,8 +47,9 @@ Kalau keduanya tidak ada, `assembleRelease` tetap jalan dan menghasilkan `app-re
 | `test` | `testDebugUnitTest` |
 | `build` | `assembleRelease` unsigned |
 | `codeql`, `gitleaks`, `sonar` | SAST: CodeQL `java-kotlin`, gitleaks (diff PR / seluruh riwayat saat push), quality gate SonarQube Cloud |
-| | Catatan: CodeQL 2.27.7 hanya mendukung Kotlin < 2.4.30, jadi job `codeql` merah (tidak memblokir) sampai bundle CodeQL mendukung Kotlin 2.5. |
 | `apk` | `assembleRelease`, signed hanya saat push ke `master`/tag, diunggah sebagai artifact (14 hari) |
+
+CodeQL 2.27.7 hanya mendukung Kotlin < 2.4.30, jadi job `codeql` merah tetapi tidak memblokir (`continue-on-error`) sampai bundle CodeQL mendukung Kotlin 2.5.
 
 Actions secrets yang dibutuhkan (nilai tidak pernah di repo):
 
