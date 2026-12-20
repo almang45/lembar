@@ -56,9 +56,6 @@ jobs:
   codeql:
     needs: build
     runs-on: ubuntu-latest
-    # shortcut: CodeQL 2.27.7 only extracts Kotlin < 2.4.30 and build-mode none cannot read Kotlin, so this job
-    # fails honestly on Kotlin 2.5 without blocking the APK; drop continue-on-error once the bundle supports 2.5.
-    continue-on-error: true
     permissions:
       contents: read
       security-events: write
