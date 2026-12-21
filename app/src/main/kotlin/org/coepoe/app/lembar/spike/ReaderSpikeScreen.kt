@@ -95,7 +95,8 @@ fun ReaderSpikeScreen(
             navigator?.currentLocator?.collect { locator ->
                 viewModel.store.locator = locator
                 progression = locator.locations.totalProgression
-                Timber.i("locator ${locator.href} total=${locator.locations.totalProgression} p=${locator.locations.progression}")
+                val loc = locator.locations
+                Timber.i("locator ${locator.href} total=${loc.totalProgression} p=${loc.progression}")
             }
         }
 
