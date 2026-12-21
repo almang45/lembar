@@ -3,7 +3,7 @@
 Issue: #6 · Acuan: `PLAN.md` §5.3, §8 F0 langkah 6, F2.
 Kode spike: branch `spike/readium` (tidak di-merge). Dokumen ini satu-satunya hasil yang masuk `master`.
 
-**Kesimpulan: LOLOS dengan catatan.** Readium 3.4.0 bisa dipakai apa adanya untuk F2. Ada empat hal yang wajib ditangani wrapper (lihat [Rekomendasi](#rekomendasi-untuk-f2)). Satu kriteria belum diuji: EPUB lncrawl *asli* (lihat [Belum diuji](#belum-diuji)).
+**Kesimpulan: LOLOS dengan catatan.** Readium 3.4.0 bisa dipakai apa adanya untuk F2. Ada empat hal yang wajib ditangani wrapper (lihat [Rekomendasi](#rekomendasi-untuk-f2)). Hasil diuji ulang dengan tiga EPUB lncrawl asli (254, 444, dan 968 file spine) dan konsisten dengan fixture sintetis; lihat [Hasil dengan EPUB lncrawl asli](#hasil-dengan-epub-lncrawl-asli).
 
 ## Pertanyaan
 
@@ -41,7 +41,45 @@ Kode spike: branch `spike/readium` (tidak di-merge). Dokumen ini satu-satunya ha
 | 10 | Crash / warning | **1 crash ditemukan dan diatasi** | `SecurityException` dari SAF tidak ditangkap Readium (Masalah 3). Selain itu hanya warning sistem/WebView (`tile memory limits exceeded` di font besar; verifikasi kelas ART 250–380 ms saat cold start) |
 | 11 | Ukuran APK release | **Diukur** | 1.057.887 → 2.465.806 byte (**+1,41 MB**): dex +0,93 MB, `assets/readium` +0,34 MB (terkompresi), `resources.arsc` +0,12 MB |
 | 12 | Aturan R8 tambahan | **Tidak perlu** | AAR Readium tidak membawa consumer rules, dan build release (open, pindah halaman, font, rotasi, process death) tetap jalan dengan `proguard-android-optimize.txt` saja |
-| 13 | EPUB lncrawl asli | **Belum diuji** | Lihat [Belum diuji](#belum-diuji) |
+| 13 | EPUB lncrawl asli | **Lolos** | Tiga file, lihat bagian berikut |
+
+## Hasil dengan EPUB lncrawl asli
+
+Tiga EPUB lncrawl dari koleksi pribadi, disebut "EPUB lncrawl #1/#2/#3". File tidak di-commit dan tidak ada screenshot yang dipublikasikan. File di-push ke emulator read-only (API 36) dengan nama netral lalu dibuka lewat SAF di build **release**.
+
+Struktur (dibaca dari OPF):
+
+| | #1 | #2 | #3 | Sintetis |
+|---|---|---|---|---|
+| Ukuran file | 1,7 MB | 3,4 MB | 4,2 MB | 1,75 MB |
+| `<itemref>` spine / `readingOrder` Readium | 254 / 253 | 444 / 443 | 968 / 967 | 255 / 255 |
+| Rata-rata bab (XHTML tak terkompresi / terkompresi) | 14,0 / 5,4 KB | 17,9 / 7,0 KB | 9,8 / 4,1 KB | 15,0 / 6,6 KB |
+| TOC (nav + NCX) | 5 entri teratas, bersarang (volume → bab) | 7 teratas, bersarang | 12 teratas, bersarang; `nav.xhtml` 135 KB | datar |
+| Positions Readium (waktu hitung) | 1.471 (22–227 ms) | 3.254 (40–167 ms) | 4.408 (29–92 ms) | ±1.785 |
+| `dc:identifier` | UUID v4 | UUID v4 | UUID v4 | `urn:uuid` tetap |
+
+Hasil (release, emulator sudah tenang, cold process, 3 kali per buku):
+
+| Kriteria | #1 | #2 | #3 | Banding sintetis |
+|---|---|---|---|---|
+| `retrieve + open` | 192 / 312 / 534 ms | 561 / 794 / 923 ms | 617 / 625 / 754 ms | 272–849 ms: setara, naik sedikit seiring ukuran |
+| Halaman pertama (`onPageLoaded` setelah factory) | 581–806 ms | 529–1595 ms | 401–519 ms | 626–2637 ms: setara |
+| Render (cover, teks, CSS lncrawl) | Lolos | Lolos | Lolos | – |
+| Lompat lewat TOC (bab awal dan bab ke-245 / 427 / 824) | Lolos | Lolos | Lolos | – |
+| Pindah bab dengan tap tepi | Lolos | Lolos | Lolos | Sama |
+| Rotasi 4× | Satu langkah position lalu stabil | Stabil | Stabil | Sama |
+| Process death (piksel area teks dibandingkan) | Identik | Identik | Identik bila Locator segar; bergeser sekitar ½ halaman bila sebelumnya ada ganti font (Masalah 4) | Sama |
+| Ganti font memancarkan Locator baru | Tidak | Tidak | Tidak | Sama |
+
+Memori proses app (PSS, tanpa proses renderer WebView): sekitar 115 MB saat membaca #1.
+Jumlah bab yang besar tidak jadi masalah: waktu open dan hitung positions tidak tumbuh linear dengan jumlah spine (#3 dengan 967 entri dibuka lebih cepat daripada #2).
+
+Temuan yang **hanya** muncul di file asli:
+
+- **Item spine pertama `linear="no"`** (cover) di ketiga file. Readium memindahkannya keluar dari `readingOrder`, jadi indeks `readingOrder` = indeks spine − 1, dan bab ke-N **bukan** `readingOrder[N]` (ada halaman depan/intro/volume sebelum bab 1). Pemetaan Kavita `pageNum` = indeks `readingOrder` (§5.5) harus diverifikasi terhadap cara Kavita menghitung (F5).
+- **TOC bersarang**: `publication.tableOfContents` hanya berisi level atas (5/7/12 entri); bab ada di `Link.children`. Panel TOC F2 harus menelusuri tree (spike: `flattenToc()`).
+- **`dc:identifier` = UUID v4 acak.** Unik di antara ketiga file, tapi belum terbukti tetap sama saat lncrawl membangun ulang EPUB yang sama. Kalau berubah, aturan identitas §5.2 no. 1 membuat duplikat. Uji dua generasi file yang sama sebelum F1 langkah 3 dikunci (bersama test regenerasi K7).
+- Locator dan href (`chapter_NNNNN.xhtml`) berperilaku sama seperti sintetis. Positions untuk prosa nyata sekitar 5–7 per bab, jadi `totalProgression` berguna untuk progres UI.
 
 ## Masalah dan workaround
 
@@ -54,7 +92,7 @@ Kode spike: branch `spike/readium` (tidak di-merge). Dokumen ini satu-satunya ha
 
 3. **Grant SAF yang hilang membuat crash loop.** URI dari root "Recent" di picker adalah `MediaDocumentsProvider` (`document:<id MediaStore>`). Saat file ditimpa (adb push; Syncthing melakukan hal serupa), id MediaStore berganti dan izin persisten tidak berlaku lagi. Readium membiarkan `SecurityException` dari `ContentResolver.openInputStream` lolos (tidak dibungkus `ReadError`) sehingga app crash di **setiap** start, karena URI dibuka ulang otomatis. Workaround: bungkus `retrieve` + `open` dengan `try/catch (SecurityException)`, hapus URI tersimpan, tampilkan "pilih ulang file". URI root Downloads (`downloads.documents/document/raw:…`) tetap valid setelah file ditimpa.
 
-4. **`currentLocator` diam setelah ganti preferensi.** Readium menaruh ulang halaman berdasarkan `progression` di dalam resource. Locator tersimpan tetap titik baca yang asli (ini justru bagus: tidak drift), tapi halaman yang tampil bisa sekitar 1 halaman lebih awal dan UI progres tidak ter-update sampai pindah halaman.
+4. **`currentLocator` diam setelah ganti preferensi.** Readium menaruh ulang halaman berdasarkan `progression` di dalam resource. Locator tersimpan tetap titik baca yang lama, tapi halaman yang tampil bisa sekitar 1 halaman lebih awal dan UI progres tidak ter-update sampai pindah halaman. Dampaknya terlihat dengan EPUB asli #3: setelah ganti font lalu process death, halaman yang dipulihkan bergeser sekitar ½ halaman dari yang terakhir terlihat (progression tersimpan 0,455 → tampil 0,417), lalu stabil. Tanpa ganti font, hasilnya identik. Belum diuji: menyimpan Locator dari `PaginationListener.onPageChanged` setelah `submitPreferences` sebagai perbaikan.
 
 5. **Readium membawa Timber di scope `runtime`.** Aturan lint `LogNotTimber` milik Timber ikut aktif, dan karena `warningsAsErrors = true` setiap `android.util.Log` membuat `lintRelease` gagal. Ini sejalan dengan F0.5 (Timber); deklarasikan Timber secara eksplisit.
 
@@ -72,7 +110,8 @@ Struktur wrapper:
 - **Input**: `DirectionalNavigationAdapter` dulu, lalu listener "tap tengah = toggle chrome" yang selalu `return true`. Urutan ini membuat tap tepi tidak ikut men-toggle chrome.
 - **Simpan Locator**: collect `currentLocator` → debounce 2 detik → Room, plus simpan di `onPause` (§5.3). Setelah `submitPreferences`, jangan anggap `currentLocator` sudah baru.
 - **Error SAF**: tangkap `SecurityException` di batas open; jadikan state "akses hilang, pilih ulang folder". Di F1 source memakai `OPEN_DOCUMENT_TREE` + `DocumentsContract` child URI (provider ExternalStorage, id berbasis path), yang tidak berubah saat file ditimpa. Jangan simpan URI dari root "Recent" / Media.
-- **Progres UI**: tampilkan `totalProgression` (cukup akurat untuk prosa) dan nomor bab dari indeks `readingOrder`; jangan menghitung dari `position`.
+- **Progres UI**: tampilkan `totalProgression` (cukup akurat untuk prosa); judul bab ambil dari TOC (`Link.title`, telusuri `children`), bukan dari indeks `readingOrder` (ada item non-bab di depan). Jangan menghitung dari `position`.
+- **TOC**: tree, bukan list; LazyColumn dengan sekitar 1.000 entri lancar di spike.
 
 Hal yang dihindari:
 
@@ -88,13 +127,13 @@ Semuanya di branch `spike/readium`:
 
 - `MainActivity.onCreate` + `navigatorFactory()`: pola factory sebelum `super.onCreate`, plus dummy factory dan penghapusan fragment hasil restore (Masalah 2). Dipakai hampir apa adanya.
 - `ReaderSpikeViewModel.open/openNow`: `AssetRetriever` + `PublicationOpener`, `Dispatchers.IO`, penanganan `SecurityException`, pengukuran waktu open.
-- `ReaderSpikeScreen`: `DisposableEffect(publication)` sebelum `AndroidFragment`, pemasangan `InputListener` (tepi + tengah), `collect` `currentLocator`.
+- `ReaderSpikeScreen`: `DisposableEffect(publication)` sebelum `AndroidFragment`, `installInputs` (tepi + tengah), `collect` `currentLocator`, `flattenToc()` + `navigator.go(link)`.
 - `app/build.gradle.kts` + `libs.versions.toml`: blok desugaring, Readium, fragment-compose, Timber.
 - `SpikeStore` **tidak** dipakai ulang (SharedPreferences satu buku); F2 pakai Room.
 
 ## Belum diuji
 
-- **EPUB lncrawl asli.** Folder EPUB lokal di Mac pengembang tidak bisa dibaca proses agen (izin privasi macOS / TCC), jadi tidak ada file asli yang di-push ke emulator. Fixture sintetis 255 bab / 1,75 MB dibuat meniru bentuknya (nama file spine, jumlah bab, ukuran, rasio kompresi prosa). Risiko sisa: CSS/gambar/encoding khusus lncrawl. Langkah: buka satu file asli di build `spike/readium` sebelum F2 dimulai.
 - HP fisik (angka waktu di atas dari emulator).
+- Dua generasi lncrawl dari novel yang sama (stabilitas `dc:identifier` dan href; K7).
 - Fokus keyboard/D-pad, TalkBack, tombol volume.
-- Mode scroll (`EpubPreferences(scroll = true)`), tema, TOC, search, dekorasi.
+- Mode scroll (`EpubPreferences(scroll = true)`), tema, search, dekorasi.

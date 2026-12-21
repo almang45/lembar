@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.services.positions
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.getOrElse
 import org.readium.r2.shared.util.http.DefaultHttpClient
@@ -68,7 +69,15 @@ class ReaderSpikeViewModel(
                 return fail("Open: ${it.message}")
             }
         val millis = SystemClock.elapsedRealtime() - start
-        Timber.i("opened readingOrder=${publication.readingOrder.size} in ${millis}ms")
+        val positionsStart = SystemClock.elapsedRealtime()
+        val positions = publication.positions().size
+        // Only the identifier's shape is logged: the value would identify the book.
+        val idShape = publication.metadata.identifier?.replace(Regex("[0-9a-fA-F]"), "x")
+        Timber.i(
+            "opened readingOrder=${publication.readingOrder.size} in ${millis}ms; " +
+                "toc=${publication.tableOfContents.size} positions=$positions " +
+                "in ${SystemClock.elapsedRealtime() - positionsStart}ms; identifier=$idShape",
+        )
         _state.value = SpikeState(publication = publication, openMillis = millis)
     }
 
