@@ -73,6 +73,11 @@ android {
         }
     }
 
+    compileOptions {
+        // Readium's AARs require it (checkAarMetadata fails otherwise).
+        isCoreLibraryDesugaringEnabled = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -134,6 +139,9 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
+    implementation(libs.readium.shared)
+    implementation(libs.readium.streamer)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
