@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.room)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.detekt)
 }
@@ -77,6 +78,16 @@ android {
         buildConfig = true
     }
 
+    // MigrationTestHelper reads the exported schemas from assets; Robolectric only sees the debug variant's.
+    sourceSets
+        .getByName("debug")
+        .assets.directories
+        .add("schemas")
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     lint {
         abortOnError = true
         checkReleaseBuilds = true
@@ -87,6 +98,13 @@ android {
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
     }
 }
+
+room3 {
+    schemaDirectory("$projectDir/schemas")
+}
+
+// Without this, tests run right after a schema change read the previous export.
+tasks.matching { it.name == "mergeDebugAssets" }.configureEach { dependsOn("copyRoomSchemas") }
 
 ktlint {
     version = libs.versions.ktlint.get()
@@ -114,6 +132,10 @@ dependencies {
     implementation(libs.timber)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    implementation(libs.androidx.room.runtime)
+    ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.room.testing)
 }

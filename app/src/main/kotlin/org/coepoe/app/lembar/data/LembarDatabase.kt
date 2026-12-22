@@ -1,0 +1,25 @@
+package org.coepoe.app.lembar.data
+
+import androidx.room3.Database
+import androidx.room3.RoomDatabase
+
+@Database(
+    entities = [
+        SourceEntity::class,
+        BookEntity::class,
+        BookLocationEntity::class,
+        SeriesEntity::class,
+        ReadingProgressEntity::class,
+    ],
+    version = 1,
+    exportSchema = true,
+)
+abstract class LembarDatabase : RoomDatabase() {
+    abstract fun sourceDao(): SourceDao
+
+    abstract fun seriesDao(): SeriesDao
+
+    abstract fun bookDao(): BookDao
+
+    abstract fun bookLocationDao(): BookLocationDao
+}

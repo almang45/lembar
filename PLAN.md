@@ -244,7 +244,7 @@ Perubahan dari plan lama: `deletedAt` (tombstone) dibuang karena tidak ada sync 
 | Tabel | Kolom |
 |---|---|
 | `source` | `id` PK, `kind` (LOCAL_TREE \| KAVITA), `name`, `uriOrUrl`, `secretRef` (alias Keystore), `lastScanAt`, `state` (OK \| ERROR) |
-| `book` | `id` PK, `identity` UNIQUE (aturan 5.2), `type` (NOVEL \| COMIC), `format` (EPUB \| CBZ \| CBR \| CB7 \| FOLDER), `title`, `authors`, `description`, `seriesId` FK?, `seriesIndex`, `coverPath`, `readingMode` (override, nullable), `status` (UNREAD \| READING \| FINISHED), `addedAt`, `lastOpenedAt` |
+| `book` | `id` PK, `identity` UNIQUE (aturan 5.2), `type` (NOVEL \| COMIC), `format` (EPUB \| CBZ \| CBR \| CB7 \| FOLDER), `title`, `authors`, `description`, `seriesId` FK?, `seriesIndex`, `coverPath`, `readingMode` (override, nullable), `status` (UNREAD \| READING \| FINISHED), `addedAt`, `lastOpenedAt`, `metadataLocked` |
 | `book_location` | `id` PK, `bookId` FK, `sourceId` FK, `uri`, `size`, `lastModified`, `remoteLibraryId`, `remoteSeriesId`, `remoteVolumeId`, `remoteChapterId`, `downloadedPath` |
 | `series` | `id` PK, `name`, `type`, `readingMode` |
 | `reading_progress` | `bookId` PK, `locatorJson`, `pageIndex`, `pageOffset`, `percent`, `updatedAt` |
@@ -256,7 +256,9 @@ Perubahan dari plan lama: `deletedAt` (tombstone) dibuang karena tidak ada sync 
 | `reading_session` | `id` PK, `bookId` FK, `startedAt`, `endedAt`, `progressDelta` |
 
 - `exportSchema = true`, setiap perubahan skema punya `Migration` + test `MigrationTestHelper`. Mulai dari versi 1 di F1; tabel ditambah di fase yang membutuhkannya, bukan semuanya di awal.
-- Index: `book(identity)`, `book(lastOpenedAt)`, `book_location(sourceId, uri)`, semua FK.
+- `book.metadataLocked` (default false) di-set saat pengguna mengedit metadata. Selama true, scan ulang tidak menimpa `title`, `authors`, `description`, `seriesId`, `seriesIndex`; lokasi tetap diperbarui.
+- `source.id` diturunkan dari `kind` + `uriOrUrl` saat source dibuat (pengecualian dari UUID acak di §4). Folder yang dihapus lalu ditambah lagi mendapat ID yang sama, jadi identitas `<sourceId>:<path relatif>` (5.2) tetap cocok.
+- Index: `source(kind, uriOrUrl)` UNIQUE, `book(identity)`, `book(lastOpenedAt)`, `book_location(sourceId, uri)`, semua FK.
 - Rahasia (Auth Key, header Access) tidak pernah masuk DB atau backup; hanya `secretRef`.
 
 ---
