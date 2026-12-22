@@ -21,6 +21,58 @@ Prasyarat:
 
 Build debug memakai `applicationId` `org.coepoe.app.lembar.debug`, jadi bisa terpasang berdampingan dengan release.
 
+## Install di HP
+
+APK release dipasang lewat `adb`, bukan dibuka langsung di HP: developer verification Android sudah berlaku di Indonesia dan `adb install` dikecualikan ([PLAN.md](PLAN.md) K1, D1).
+
+1. **Siapkan HP.** Aktifkan Developer options dan USB debugging, sambungkan kabel USB, lalu setujui dialog RSA di HP ("Always allow from this computer").
+
+   ```sh
+   adb devices   # harus berstatus "device"
+   ```
+
+   Status `unauthorized` berarti dialog belum disetujui: cabut-colok kabel, atau pilih "Revoke USB debugging authorizations" di Developer options lalu sambungkan ulang.
+
+2. **Ambil APK** dari run CI `master` terakhir yang sukses (atau unduh artifact `lembar-<sha>` dari halaman [Actions](https://github.com/almang45/lembar/actions/workflows/ci.yml?query=branch%3Amaster+event%3Apush)). Artifact kedaluwarsa setelah 14 hari, dan artifact dari PR tidak signed.
+
+   ```sh
+   gh run list -R almang45/lembar --branch master --event push --workflow ci.yml --status success -L 1
+   gh run download <id> -R almang45/lembar
+   cd lembar-<sha>
+   ```
+
+3. **Verifikasi tanda tangan** (`apksigner` ada di `$ANDROID_HOME/build-tools/<versi>/`).
+
+   ```sh
+   apksigner verify --print-certs app-release.apk
+   ```
+
+   SHA-256 sertifikat harus sama persis dengan nilai ini. Kalau beda, jangan dipasang.
+
+   ```text
+   21c921c7ada5a852fb6ad01d1dff270417356e8970d2daf1b449e029afa4b752
+   ```
+
+4. **Pasang atau update.**
+
+   ```sh
+   adb install -r app-release.apk
+   ```
+
+   Tanpa kabel (**belum diuji**): aktifkan Wireless debugging, lalu jalankan ini sebelum `adb install`. Port untuk `pair` dan `connect` berbeda; keduanya tampil di layar Wireless debugging.
+
+   ```sh
+   adb pair <ip:port>
+   adb connect <ip:port>
+   ```
+
+Catatan:
+
+- Update harus di-sign dengan keystore yang sama. Kalau beda, `adb` menolak dengan `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, dan satu-satunya jalan adalah uninstall, yang **menghapus data app**.
+- Log build release tidak bisa diambil lewat `run-as`; itu hanya untuk build debug (lihat [Log](#log)).
+
+Terverifikasi 22 Des 2026 di Pixel 6, Android 17 (API 37), lewat kabel USB dengan versi 0.0.1 (versionCode 1): pasang baru dan update `-r` sukses tanpa blokir developer verification, cold start 131 ms tanpa crash.
+
 ## Log
 
 Timber menulis satu objek JSON per baris (`ts`, `level`, `tag`, `msg`, `thread`, `error`) ke `files/logs/lembar.log` di storage internal app, maksimal 1 MB, lalu digulir ke `lembar.log.1` (jadi paling banyak 2 file). Build debug juga ke logcat; build release tidak mencatat level VERBOSE/DEBUG. Tidak ada analytics atau crash reporter pihak ketiga, dan log tidak boleh memuat rahasia (token, Auth Key, header, URL server).
