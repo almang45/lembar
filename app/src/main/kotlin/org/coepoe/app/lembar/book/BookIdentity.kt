@@ -6,7 +6,7 @@ package org.coepoe.app.lembar.book
  */
 fun localBookIdentity(
     epubIdentifier: String?,
-    sourceId: Long,
+    sourceId: String,
     relativePath: String,
 ): String {
     val identifier = epubIdentifier?.trim()

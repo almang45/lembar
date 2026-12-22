@@ -58,11 +58,19 @@ class EpubMetadataReader
                 try {
                     readNow(uri)
                 } catch (e: SecurityException) {
-                    // Readium lets both exceptions escape when the provider refuses to open the stream.
+                    // Readium lets everything the provider throws while opening the stream escape.
                     Timber.w(e, "SAF grant lost for %s", uri)
                     EpubReadResult.AccessLost
                 } catch (e: IOException) {
                     Timber.w(e, "cannot read %s", uri)
+                    EpubReadResult.Failed(e.toString())
+                } catch (e: IllegalArgumentException) {
+                    // DocumentsProvider's answer for a child that was deleted or renamed after the tree was listed.
+                    Timber.w(e, "cannot read %s", uri)
+                    EpubReadResult.Failed(e.toString())
+                } catch (e: StackOverflowError) {
+                    // Readium recurses forever on a manifest fallback cycle; the trace is thousands of equal frames.
+                    Timber.w("cyclic EPUB structure in %s", uri)
                     EpubReadResult.Failed(e.toString())
                 }
             }

@@ -76,7 +76,7 @@ class EpubMetadataReaderTest {
         val result = readEpub(identifier = " ")
 
         assertNull(result.metadata.identifier)
-        assertEquals("1:dir/book.epub", identity(result))
+        assertEquals("source-a:dir/book.epub", identity(result))
     }
 
     @Test
@@ -98,8 +98,22 @@ class EpubMetadataReaderTest {
         assertTrue(read(throwingUri("gone") { throw FileNotFoundException("gone") }) is EpubReadResult.Failed)
     }
 
+    @Test
+    fun `document missing from its tree fails instead of stopping the scan`() {
+        // DocumentsProvider reports a deleted or renamed child of a tree this way.
+        val uri = throwingUri("moved") { throw IllegalArgumentException("Missing file for moved") }
+        assertTrue(read(uri) is EpubReadResult.Failed)
+    }
+
+    @Test
+    fun `manifest item that falls back to itself fails`() {
+        val loop = """fallback="chapter_00001.xhtml""""
+        val file = folder.newFile("loop.epub").apply { writeBytes(epub(METADATA, 1, png(), loop)) }
+        assertTrue(read(Uri.fromFile(file)) is EpubReadResult.Failed)
+    }
+
     private fun identity(result: EpubReadResult.Success) =
-        localBookIdentity(result.metadata.identifier, sourceId = 1, relativePath = "dir/book.epub")
+        localBookIdentity(result.metadata.identifier, sourceId = "source-a", relativePath = "dir/book.epub")
 
     private fun read(uri: Uri) = runBlocking { reader.read(uri) }
 
@@ -126,6 +140,8 @@ class EpubMetadataReaderTest {
     }
 }
 
+private const val METADATA = """<dc:identifier id="uid">$UUID</dc:identifier><dc:title>$TITLE</dc:title>"""
+
 private const val DETAILS =
     "<dc:creator>Author A</dc:creator><dc:creator>Author B</dc:creator>" +
         "<dc:description>A synthetic description.</dc:description>"
@@ -149,10 +165,11 @@ private fun epub(
     metadata: String,
     chapters: Int,
     cover: ByteArray?,
+    itemAttributes: String = "",
 ): ByteArray {
     val names = listOf("cover.xhtml") + (1..chapters).map { "chapter_%05d.xhtml".format(it) }
     val items =
-        names.joinToString("") { """<item id="$it" href="$it" media-type="application/xhtml+xml"/>""" }
+        names.joinToString("") { """<item id="$it" href="$it" media-type="application/xhtml+xml" $itemAttributes/>""" }
     val spine =
         names.joinToString("") { """<itemref idref="$it"${if (it == "cover.xhtml") " linear=\"no\"" else ""}/>""" }
     val opf =
