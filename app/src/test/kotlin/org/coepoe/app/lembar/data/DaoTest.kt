@@ -43,6 +43,11 @@ class DaoTest {
     @After
     fun close() = db.close()
 
+    private suspend fun insertProgress() =
+        db.useWriterConnection {
+            it.executeSQL("INSERT INTO reading_progress (bookId, percent, updatedAt) VALUES ('b1', 0.5, 1)")
+        }
+
     private suspend fun progressCount(): Long =
         db.useReaderConnection { connection ->
             connection.usePrepared("SELECT COUNT(*) FROM reading_progress") {
@@ -55,11 +60,11 @@ class DaoTest {
     fun sourceCrud() =
         runBlocking {
             val dao = db.sourceDao()
-            dao.upsert(source)
+            dao.insert(source)
             assertEquals(source, dao.get("s1"))
 
             val failed = source.copy(state = SourceState.ERROR, lastScanAt = 5)
-            dao.upsert(failed)
+            dao.update(failed)
             assertEquals(listOf(failed), dao.observeAll().first())
 
             dao.delete("s1")
@@ -80,6 +85,107 @@ class DaoTest {
             assertEquals(listOf(opened.copy(title = "Judul Baru")), dao.observeAll().first())
         }
 
+    private val edited =
+        book.copy(
+            title = "Suntingan",
+            authors = "Penulis",
+            description = "Ringkasan",
+            seriesId = "seri-1",
+            seriesIndex = 1.0,
+        )
+    private val scanned =
+        book.copy(
+            id = "b2",
+            title = "Dari File",
+            authors = "Lain",
+            description = "Lain",
+            seriesId = "seri-2",
+            seriesIndex = 2.0,
+        )
+
+    private suspend fun rescan(existing: BookEntity): BookEntity? {
+        listOf("seri-1", "seri-2").forEach {
+            db.seriesDao().insert(SeriesEntity(id = it, name = it, type = BookType.NOVEL))
+        }
+        db.bookDao().insert(existing)
+        return db.bookDao().observe(db.bookDao().upsertByIdentity(scanned)).first()
+    }
+
+    @Test
+    fun rescanKeepsLockedMetadataButUpdatesLocation() =
+        runBlocking {
+            db.sourceDao().insert(source)
+            val locked = edited.copy(metadataLocked = true)
+
+            assertEquals(locked, rescan(locked))
+
+            val dao = db.bookLocationDao()
+            dao.upsertByUri(location)
+            dao.upsertByUri(location.copy(id = "l2", size = 20))
+            assertEquals(listOf(location.copy(size = 20)), dao.forSource("s1"))
+        }
+
+    @Test
+    fun rescanReplacesUnlockedMetadata() =
+        runBlocking {
+            assertEquals(scanned.copy(id = "b1"), rescan(edited))
+        }
+
+    @Test
+    fun rescanWithoutCoverKeepsTheOldOne() =
+        runBlocking {
+            val dao = db.bookDao()
+            dao.insert(book.copy(coverPath = "old.webp"))
+
+            dao.upsertByIdentity(book)
+            assertEquals("old.webp", dao.findByIdentity("epub:1")?.coverPath)
+
+            dao.upsertByIdentity(book.copy(coverPath = "new.webp"))
+            assertEquals("new.webp", dao.findByIdentity("epub:1")?.coverPath)
+        }
+
+    @Test
+    fun addingTheSameFolderTwiceKeepsOneSource() =
+        runBlocking {
+            val dao = db.sourceDao()
+            val id = dao.findOrCreate(SourceKind.LOCAL_TREE, "Folder", "content://tree/1")
+
+            assertEquals(id, dao.findOrCreate(SourceKind.LOCAL_TREE, "Lain", "content://tree/1"))
+            assertNotEquals(id, dao.findOrCreate(SourceKind.LOCAL_TREE, "Folder", "content://tree/2"))
+            assertEquals(2, dao.observeAll().first().size)
+            assertThrows(SQLiteException::class.java) {
+                runBlocking { dao.insert(source) }
+            }
+            Unit
+        }
+
+    @Test
+    fun readdingARemovedFolderReusesSourceBookAndProgress() =
+        runBlocking {
+            suspend fun addAndScan(newBookId: String): Pair<String, String> {
+                val sourceId = db.sourceDao().findOrCreate(SourceKind.LOCAL_TREE, "Folder", "content://tree/1")
+                val comic = book.copy(id = newBookId, identity = "$sourceId:Seri/01.cbz")
+                val bookId = db.bookDao().upsertByIdentity(comic)
+                db.bookLocationDao().upsertByUri(location.copy(bookId = bookId, sourceId = sourceId))
+                return sourceId to bookId
+            }
+            val first = addAndScan("b1")
+            insertProgress()
+            db.sourceDao().delete(first.first)
+
+            assertEquals(first, addAndScan("b2"))
+            assertEquals(
+                1,
+                db
+                    .bookDao()
+                    .observeAll()
+                    .first()
+                    .size,
+            )
+            assertEquals(1, db.bookLocationDao().forSource(first.first).size)
+            assertEquals(1, progressCount())
+        }
+
     @Test
     fun libraryIsSortedByTitleIgnoringCase() =
         runBlocking {
@@ -92,7 +198,7 @@ class DaoTest {
     @Test
     fun rescanUpdatesLocationInsteadOfAddingOne() =
         runBlocking {
-            db.sourceDao().upsert(source)
+            db.sourceDao().insert(source)
             db.bookDao().insert(book)
             val dao = db.bookLocationDao()
 
@@ -109,12 +215,10 @@ class DaoTest {
     @Test
     fun deletingSourceKeepsBookAndProgress() =
         runBlocking {
-            db.sourceDao().upsert(source)
+            db.sourceDao().insert(source)
             db.bookDao().insert(book)
             db.bookLocationDao().upsertByUri(location)
-            db.useWriterConnection {
-                it.executeSQL("INSERT INTO reading_progress (bookId, percent, updatedAt) VALUES ('b1', 0.5, 1)")
-            }
+            insertProgress()
 
             db.sourceDao().delete("s1")
 
@@ -125,7 +229,7 @@ class DaoTest {
 
     @Test
     fun locationNeedsAnExistingBook() {
-        runBlocking { db.sourceDao().upsert(source) }
+        runBlocking { db.sourceDao().insert(source) }
 
         assertThrows(SQLiteException::class.java) {
             runBlocking { db.bookLocationDao().upsertByUri(location) }

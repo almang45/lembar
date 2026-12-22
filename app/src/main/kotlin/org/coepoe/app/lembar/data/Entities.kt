@@ -19,7 +19,7 @@ enum class BookStatus { UNREAD, READING, FINISHED }
 
 enum class ReadingMode { LTR, RTL, VERTICAL, WEBTOON }
 
-@Entity(tableName = "source")
+@Entity(tableName = "source", indices = [Index("kind", "uriOrUrl", unique = true)])
 data class SourceEntity(
     @PrimaryKey val id: String,
     val kind: SourceKind,
@@ -68,6 +68,8 @@ data class BookEntity(
     val status: BookStatus = BookStatus.UNREAD,
     val addedAt: Long,
     val lastOpenedAt: Long? = null,
+    /** Set once the user edits the metadata; a rescan then leaves title, authors, description and series alone. */
+    val metadataLocked: Boolean = false,
 )
 
 @Entity(

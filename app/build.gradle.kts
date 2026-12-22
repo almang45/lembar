@@ -103,6 +103,9 @@ room3 {
     schemaDirectory("$projectDir/schemas")
 }
 
+// Without this, tests run right after a schema change read the previous export.
+tasks.matching { it.name == "mergeDebugAssets" }.configureEach { dependsOn("copyRoomSchemas") }
+
 ktlint {
     version = libs.versions.ktlint.get()
 }

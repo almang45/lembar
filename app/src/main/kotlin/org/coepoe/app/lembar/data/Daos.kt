@@ -17,8 +17,35 @@ interface SourceDao {
     @Query("SELECT * FROM source WHERE id = :id")
     suspend fun get(id: String): SourceEntity?
 
-    @Upsert
-    suspend fun upsert(source: SourceEntity)
+    @Query("SELECT id FROM source WHERE kind = :kind AND uriOrUrl = :uriOrUrl")
+    suspend fun findId(
+        kind: SourceKind,
+        uriOrUrl: String,
+    ): String?
+
+    @Insert
+    suspend fun insert(source: SourceEntity)
+
+    @Update
+    suspend fun update(source: SourceEntity)
+
+    /**
+     * Returns the id of the source at this address, adding it when needed. The id is derived from the
+     * address, so removing and re-adding a folder keeps the `<sourceId>:<path>` book identities valid.
+     *
+     * shortcut: re-adding the old address of a source whose address was edited fails on the primary key,
+     * handle it when F5 makes the Kavita URL editable.
+     */
+    @Transaction
+    suspend fun findOrCreate(
+        kind: SourceKind,
+        name: String,
+        uriOrUrl: String,
+    ): String =
+        findId(kind, uriOrUrl)
+            ?: UUID.nameUUIDFromBytes("$kind:$uriOrUrl".toByteArray()).toString().also {
+                insert(SourceEntity(id = it, kind = kind, name = name, uriOrUrl = uriOrUrl))
+            }
 
     @Query("DELETE FROM source WHERE id = :id")
     suspend fun delete(id: String)
@@ -63,8 +90,8 @@ interface BookDao {
 
     /**
      * Stores scanned metadata and returns the id to use for the book's location. A known identity keeps
-     * its id and reading state. Not `@Upsert`: that matches on id, so a known identity under a new id
-     * would be dropped silently.
+     * its id and reading state, its cover when the scan found none, and its metadata when locked.
+     * Not `@Upsert`: that matches on id, so a known identity under a new id would be dropped silently.
      */
     @Transaction
     suspend fun upsertByIdentity(book: BookEntity): String {
@@ -73,9 +100,17 @@ interface BookDao {
             insert(book)
             return book.id
         }
+        val metadata = if (existing.metadataLocked) existing else book
         update(
             book.copy(
                 id = existing.id,
+                title = metadata.title,
+                authors = metadata.authors,
+                description = metadata.description,
+                seriesId = metadata.seriesId,
+                seriesIndex = metadata.seriesIndex,
+                metadataLocked = existing.metadataLocked,
+                coverPath = book.coverPath ?: existing.coverPath,
                 readingMode = existing.readingMode,
                 status = existing.status,
                 addedAt = existing.addedAt,
