@@ -9,8 +9,14 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 
-private const val MAX_COMIC_INFO_BYTES = 1 shl 20
+private const val MAX_COMIC_INFO_BYTES = 256 * 1024
 private const val FIELD_DEPTH = 2
+
+// Real files nest three levels; parsing time grows quadratically with depth.
+private const val MAX_DEPTH = 16
+
+// BigDecimal parsing is quadratic in the digit count.
+private const val MAX_NUMBER_LENGTH = 32
 private val ARCHIVE_EXTENSION = Regex("""\.(cbz|cbr|cb7)$""", RegexOption.IGNORE_CASE)
 
 /** What the library shows for one comic file or image folder. */
@@ -39,14 +45,14 @@ fun readComicMetadata(
 
     fun text(name: String) = fields[name]?.trim()?.ifEmpty { null }
 
-    // BigDecimal rejects what toDouble() lets through: "NaN", "Infinity", "1d".
-    fun number(name: String) = text(name)?.toBigDecimalOrNull()?.toDouble()?.takeIf { it.isFinite() && it >= 0 }
+    // ComicInfo uses -1 for "unknown".
+    val number = text("Number")?.takeIf { it != "-1" }
 
     return ComicMetadata(
         title = text("Title") ?: fileName.replace(ARCHIVE_EXTENSION, ""),
         series = text("Series") ?: folderName,
-        // Whole-volume archives carry only Volume; ComicInfo uses -1 for "unknown".
-        seriesIndex = number("Number") ?: number("Volume"),
+        // Whole-volume archives carry only Volume. It may be a year, so it never replaces an unreadable Number.
+        seriesIndex = parseIndex(number ?: text("Volume")),
         authors =
             text("Writer")
                 ?.split(',')
@@ -56,6 +62,14 @@ fun readComicMetadata(
         description = text("Summary"),
     )
 }
+
+// BigDecimal rejects what toDouble() lets through: "NaN", "Infinity", "1d".
+private fun parseIndex(value: String?): Double? =
+    value
+        ?.takeIf { it.length <= MAX_NUMBER_LENGTH }
+        ?.toBigDecimalOrNull()
+        ?.toDouble()
+        ?.takeIf { it.isFinite() && it >= 0 }
 
 /** Text of every direct child of the root element, by element name. */
 private fun parseFields(
@@ -69,6 +83,7 @@ private fun parseFields(
         parser.setInput(ByteArrayInputStream(xml), null)
         var field = ""
         while (parser.next() != XmlPullParser.END_DOCUMENT) {
+            if (parser.depth > MAX_DEPTH) throw XmlPullParserException("nested deeper than $MAX_DEPTH elements")
             if (parser.depth != FIELD_DEPTH) continue
             when (parser.eventType) {
                 XmlPullParser.START_TAG -> {

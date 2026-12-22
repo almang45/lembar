@@ -73,12 +73,40 @@ class ComicMetadataTest {
     }
 
     @Test
-    fun volumeIsTheIndexWhenNumberIsUnusable() {
-        for (number in listOf("", "one", "NaN", "Infinity", "1d", "-1", "1e999")) {
+    fun volumeIsTheIndexOnlyWhenNumberIsAbsent() {
+        for (number in listOf("", " ", "-1")) {
             assertEquals(number, 4.0, read(numbered(number, "4")).seriesIndex)
         }
+        assertEquals(4.0, read("<ComicInfo><Volume>4</Volume></ComicInfo>").seriesIndex)
         assertNull(read(numbered("", "-1")).seriesIndex)
         assertEquals(0.0, read(numbered("0", "4")).seriesIndex)
+    }
+
+    @Test
+    fun unreadableNumberDoesNotFallBackToVolume() {
+        for (number in listOf("10.AU", "one", "NaN", "Infinity", "1d", "-2", "1e999")) {
+            assertNull(number, read(numbered(number, "2013")).seriesIndex)
+        }
+    }
+
+    @Test
+    fun overlongNumbersAreRejected() {
+        val longest = "1".padEnd(32, '0')
+        assertEquals(1e31, read(numbered(longest, "")).seriesIndex)
+        assertNull(read(numbered(longest + "0", "")).seriesIndex)
+        assertNull(read(numbered("", longest + "0")).seriesIndex)
+    }
+
+    @Test
+    fun parsingStopsAtExcessiveNesting() {
+        fun nested(depth: Int): ComicMetadata {
+            val levels = depth - 1
+            val deep = "<a>".repeat(levels) + "</a>".repeat(levels)
+            return read("<ComicInfo><Title>Kept</Title>$deep<Series>S</Series></ComicInfo>")
+        }
+
+        assertEquals(fallback.copy(title = "Kept", series = "S"), nested(depth = 16))
+        assertEquals(fallback.copy(title = "Kept"), nested(depth = 17))
     }
 
     private fun numbered(
@@ -127,7 +155,7 @@ class ComicMetadataTest {
             }
 
         assertEquals("Kept", readComicMetadata("a.cbz", null, endless).title)
-        assertEquals(1.0, served.toDouble() / (1 shl 20), 0.01)
+        assertEquals(1.0, served.toDouble() / (256 * 1024), 0.05)
     }
 
     @Test
