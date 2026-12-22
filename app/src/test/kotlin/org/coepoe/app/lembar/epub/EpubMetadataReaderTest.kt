@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import kotlinx.coroutines.runBlocking
 import org.coepoe.app.lembar.book.localBookIdentity
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -47,7 +48,7 @@ class EpubMetadataReaderTest {
             EpubMetadata(UUID, TITLE, listOf("Author A", "Author B"), "A synthetic description.", series = null),
             result.metadata,
         )
-        assertEquals(2 to 3, result.cover?.run { width to height })
+        assertArrayEquals(png(), result.cover)
     }
 
     @Test
@@ -80,9 +81,16 @@ class EpubMetadataReaderTest {
     }
 
     @Test
-    fun `missing optional metadata and undecodable cover are not errors`() {
+    fun `missing optional metadata and cover are not errors`() {
         val result = readEpub(title = "", details = "", cover = null)
         assertEquals(EpubMetadata(UUID, null, emptyList(), null, null), result.metadata)
+        assertNull(result.cover)
+    }
+
+    @Test
+    fun `oversized cover is skipped, the book is not`() {
+        val result = readEpub(cover = ByteArray(32 * 1024 * 1024 + 1))
+        assertEquals(TITLE, result.metadata.title)
         assertNull(result.cover)
     }
 
@@ -193,7 +201,7 @@ private fun epub(
                     zip.write(bytes)
                 }
                 (texts + names.associateWith { page }).forEach { (name, text) -> put(name, text.toByteArray()) }
-                put("cover.png", cover ?: "not an image".toByteArray())
+                cover?.let { put("cover.png", it) }
             }
         }.toByteArray()
 }

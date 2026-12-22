@@ -13,6 +13,8 @@ serialization = "1.13.0"
 timber = "5.0.1"
 room = "3.0.3"
 readium = "3.4.0"
+# 3.7 needs Kotlin 2.5.
+coil = "3.6.3"
 desugarJdkLibs = "2.1.5"
 junit = "4.13.2"
 robolectric = "4.18.1"
@@ -40,6 +42,7 @@ androidx-room-compiler = { group = "androidx.room3", name = "room3-compiler", ve
 androidx-room-testing = { group = "androidx.room3", name = "room3-testing", version.ref = "room" }
 readium-shared = { group = "org.readium.kotlin-toolkit", name = "readium-shared", version.ref = "readium" }
 readium-streamer = { group = "org.readium.kotlin-toolkit", name = "readium-streamer", version.ref = "readium" }
+coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
