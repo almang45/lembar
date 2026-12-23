@@ -76,8 +76,7 @@ class ReaderViewModelTest {
             EpubOpener(app),
         )
 
-    private suspend fun ReaderViewModel.opened() =
-        withTimeout(TIMEOUT_MS) { state.first { it != ReaderState.Opening } }
+    private suspend fun ReaderViewModel.opened() = withTimeout(TIMEOUT_MS) { state.first { it != ReaderState.Opening } }
 
     @Test
     fun `opens the first location that works and closes it with the screen`() =
