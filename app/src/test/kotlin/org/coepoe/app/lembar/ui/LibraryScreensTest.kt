@@ -24,18 +24,28 @@ import org.coepoe.app.lembar.LembarApp
 import org.coepoe.app.lembar.MainActivity
 import org.coepoe.app.lembar.data.BookEntity
 import org.coepoe.app.lembar.data.BookFormat
+import org.coepoe.app.lembar.data.BookLocationEntity
 import org.coepoe.app.lembar.data.BookType
 import org.coepoe.app.lembar.data.LembarDatabase
+import org.coepoe.app.lembar.data.SourceEntity
+import org.coepoe.app.lembar.data.SourceKind
+import org.coepoe.app.lembar.epub.FolderProvider
+import org.coepoe.app.lembar.epub.METADATA
+import org.coepoe.app.lembar.epub.epub
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import timber.log.Timber
+import java.io.File
 
 private const val TIMEOUT_MS = 10_000L
 
@@ -46,6 +56,9 @@ private const val TIMEOUT_MS = 10_000L
 class LibraryScreensTest {
     @get:Rule
     val compose = createEmptyComposeRule()
+
+    @get:Rule
+    val folder = TemporaryFolder()
 
     // Robolectric does not run the startup provider that initializes WorkManager.
     @Before
@@ -115,6 +128,47 @@ class LibraryScreensTest {
 
         val book = withDatabase { db -> db.bookDao().get("Alpha") }
         assertEquals("Gamma" to true, book?.run { title to metadataLocked })
+    }
+
+    @Test
+    fun `book that cannot be opened leads to the folders`() {
+        withDatabase { db ->
+            db.bookDao().insert(BookEntity("b1", "epub:1", BookType.NOVEL, BookFormat.EPUB, "Alpha", addedAt = 1))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Alpha")
+            click("Read")
+            click("Open sources")
+            awaitText("Add folder")
+        }
+    }
+
+    @Test
+    fun `rotating an open book leaves one navigator`() {
+        val files = folder.root
+        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 2, cover = null))
+        Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = files
+        withDatabase { db ->
+            db.sourceDao().insert(SourceEntity("s1", SourceKind.LOCAL_TREE, "Folder", "content://tree/1"))
+            db.bookDao().insert(BookEntity("b1", "epub:1", BookType.NOVEL, BookFormat.EPUB, "Alpha", addedAt = 1))
+            db.bookLocationDao().upsert(BookLocationEntity("l1", "b1", "s1", "content://org.example.files/book.epub"))
+        }
+
+        fun awaitOneNavigator(scenario: ActivityScenario<MainActivity>) =
+            compose.waitUntil(TIMEOUT_MS) {
+                var navigators = emptyList<EpubNavigatorFragment>()
+                scenario.onActivity { activity ->
+                    navigators = activity.supportFragmentManager.fragments.filterIsInstance<EpubNavigatorFragment>()
+                }
+                navigators.singleOrNull()?.isResumed == true
+            }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            awaitOneNavigator(scenario)
+            scenario.recreate()
+            awaitOneNavigator(scenario)
+        }
     }
 
     @Test

@@ -1,0 +1,123 @@
+package org.coepoe.app.lembar.ui.reader
+
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.coepoe.app.lembar.R
+import org.coepoe.app.lembar.ui.common.LembarTopBar
+import kotlin.math.roundToInt
+
+private const val PERCENT = 100
+
+@Composable
+fun ReaderScreen(
+    onBack: () -> Unit,
+    onOpenSources: () -> Unit,
+    viewModel: ReaderViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val locator by viewModel.locator.collectAsStateWithLifecycle()
+    var chromeWanted by rememberSaveable { mutableStateOf(true) }
+    // Without pages there is nothing to tap that would bring the chrome back.
+    val chromeVisible = chromeWanted || state !is ReaderState.Ready
+
+    if (!chromeVisible) HideSystemBars()
+
+    Surface(Modifier.fillMaxSize()) {
+        Box {
+            when (val current = state) {
+                ReaderState.Opening -> {
+                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                }
+
+                ReaderState.Failed -> {
+                    OpenError(onOpenSources, Modifier.align(Alignment.Center))
+                }
+
+                is ReaderState.Ready -> {
+                    NovelReader(
+                        publication = current.publication,
+                        initialLocator = locator,
+                        onLocatorChanged = viewModel::onLocatorChanged,
+                        onCenterTap = { chromeWanted = !chromeWanted },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            AnimatedVisibility(chromeVisible, Modifier.align(Alignment.TopCenter)) {
+                LembarTopBar(viewModel.title, onBack)
+            }
+            AnimatedVisibility(
+                visible = chromeVisible && state is ReaderState.Ready,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                ReaderBottomBar(locator?.locations?.totalProgression)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderBottomBar(progression: Double?) {
+    BottomAppBar {
+        progression?.let {
+            Text(
+                stringResource(R.string.reader_progress, (it * PERCENT).roundToInt()),
+                Modifier.padding(horizontal = 16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OpenError(
+    onOpenSources: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(stringResource(R.string.reader_error))
+        Button(onClick = onOpenSources) { Text(stringResource(R.string.reader_open_sources)) }
+    }
+}
+
+/** Immersive while in the composition; a swipe from the edge shows the bars for a moment. */
+@Composable
+private fun HideSystemBars() {
+    val window = LocalActivity.current?.window ?: return
+    val view = LocalView.current
+    DisposableEffect(window, view) {
+        val bars = WindowCompat.getInsetsController(window, view)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
