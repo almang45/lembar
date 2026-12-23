@@ -14,4 +14,7 @@
     <string name="sources_error_grant">Could not keep access to that folder. Try again.</string>
     <string name="sources_error_other_folder">That is a different folder. Pick the same one, or add it as a new source.</string>
     <string name="sources_error_no_picker">This device has no folder picker.</string>
+    <string name="scan_now">Scan now</string>
+    <string name="scan_running">Scanning…</string>
+    <string name="scan_channel">Library scan</string>
 </resources>

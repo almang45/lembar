@@ -14,4 +14,7 @@
     <string name="sources_error_grant">Izin folder gagal disimpan. Coba lagi.</string>
     <string name="sources_error_other_folder">Itu folder lain. Pilih folder yang sama, atau tambahkan sebagai sumber baru.</string>
     <string name="sources_error_no_picker">Perangkat ini tidak punya pemilih folder.</string>
+    <string name="scan_now">Pindai</string>
+    <string name="scan_running">Memindai…</string>
+    <string name="scan_channel">Pemindaian pustaka</string>
 </resources>

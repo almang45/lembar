@@ -14,6 +14,7 @@ serialization = "1.13.0"
 timber = "5.0.1"
 coroutinesTest = "1.11.0"
 room = "3.0.3"
+work = "2.12.0"
 readium = "3.4.0"
 # 3.7 needs Kotlin 2.5.
 coil = "3.6.3"
@@ -43,6 +44,8 @@ timber = { group = "com.jakewharton.timber", name = "timber", version.ref = "tim
 androidx-room-runtime = { group = "androidx.room3", name = "room3-runtime", version.ref = "room" }
 androidx-room-compiler = { group = "androidx.room3", name = "room3-compiler", version.ref = "room" }
 androidx-room-testing = { group = "androidx.room3", name = "room3-testing", version.ref = "room" }
+androidx-work-runtime = { group = "androidx.work", name = "work-runtime", version.ref = "work" }
+androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "work" }
 readium-shared = { group = "org.readium.kotlin-toolkit", name = "readium-shared", version.ref = "readium" }
 readium-streamer = { group = "org.readium.kotlin-toolkit", name = "readium-streamer", version.ref = "readium" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }

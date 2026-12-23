@@ -12,6 +12,8 @@ import androidx.room3.Room
 import androidx.room3.executeSQL
 import androidx.room3.useWriterConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import androidx.work.WorkManager
+import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -28,6 +30,7 @@ import org.coepoe.app.lembar.data.SourceEntity
 import org.coepoe.app.lembar.data.SourceKind
 import org.coepoe.app.lembar.data.SourceState
 import org.coepoe.app.lembar.source.LocalFolders
+import org.coepoe.app.lembar.source.scan.ScanScheduler
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -84,6 +87,7 @@ class SourcesViewModelTest {
     init {
         // Before the fields: a ViewModel keeps the Main dispatcher it was created with.
         Dispatchers.setMain(Dispatchers.Unconfined)
+        WorkManagerTestInitHelper.initializeTestWorkManager(RuntimeEnvironment.getApplication())
     }
 
     private val app = RuntimeEnvironment.getApplication()
@@ -94,7 +98,7 @@ class SourcesViewModelTest {
             .inMemoryDatabaseBuilder<LembarDatabase>(app)
             .setDriver(AndroidSQLiteDriver())
             .build()
-    private val viewModel = SourcesViewModel(db.sourceDao(), LocalFolders(app))
+    private val viewModel = SourcesViewModel(db.sourceDao(), LocalFolders(app), ScanScheduler(app))
     private val novel = DocumentsContract.buildTreeDocumentUri(AUTHORITY, "root:Novel")
     private val komik = DocumentsContract.buildTreeDocumentUri(AUTHORITY, "root:Komik")
 
@@ -112,6 +116,17 @@ class SourcesViewModelTest {
 
     private fun revoke(tree: Uri) =
         resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+    @Test
+    fun addingAFolderStartsAScan() =
+        runTest {
+            val works = WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow("scan")
+            assertEquals(0, works.first().size)
+
+            viewModel.onFolderPicked(novel, null).join()
+
+            assertEquals(1, works.first { it.isNotEmpty() }.size)
+        }
 
     @Test
     fun addingAFolderTwiceKeepsOneSourceAndItsGrant() =

@@ -23,6 +23,7 @@ import org.coepoe.app.lembar.data.SourceEntity
 import org.coepoe.app.lembar.data.SourceKind
 import org.coepoe.app.lembar.data.SourceState
 import org.coepoe.app.lembar.source.LocalFolders
+import org.coepoe.app.lembar.source.scan.ScanScheduler
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -34,6 +35,7 @@ class SourcesViewModel
     constructor(
         private val sourceDao: SourceDao,
         private val folders: LocalFolders,
+        private val scans: ScanScheduler,
     ) : ViewModel() {
         private val localSources =
             sourceDao.observeAll().map { all -> all.filter { it.kind == SourceKind.LOCAL_TREE } }
@@ -41,6 +43,9 @@ class SourcesViewModel
         /** Null until the first load, so the empty text does not flash. */
         val sources: StateFlow<List<SourceEntity>?> =
             localSources.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+        val scanning: StateFlow<Boolean> =
+            scans.scanning.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
         private val _message = MutableStateFlow<Int?>(null)
 
@@ -60,6 +65,8 @@ class SourcesViewModel
         fun messageShown() {
             _message.value = null
         }
+
+        fun scan() = scans.scanNow()
 
         /** Rechecks every folder; a lost one is only marked, its books stay. */
         fun refresh() =
@@ -101,7 +108,7 @@ class SourcesViewModel
                             if (!alreadyGranted && it !is CancellationException) folders.releasePermission(tree)
                         }.getOrThrow()
                     sourceDao.setState(id, if (name != null) SourceState.OK else SourceState.ERROR)
-                    // Scan hook: issue #10 enqueues ScanWorker for this id here.
+                    scans.scanNow()
                 }
             }
         }

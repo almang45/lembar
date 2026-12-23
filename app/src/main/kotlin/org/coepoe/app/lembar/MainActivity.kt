@@ -20,8 +20,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.serialization.Serializable
+import org.coepoe.app.lembar.source.scan.ScanScheduler
 import org.coepoe.app.lembar.ui.sources.SourcesScreen
 import org.coepoe.app.lembar.ui.theme.LembarTheme
+import javax.inject.Inject
 
 @Serializable
 private data object Home
@@ -31,6 +33,14 @@ private data object Sources
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject
+    lateinit var scans: ScanScheduler
+
+    override fun onStart() {
+        super.onStart()
+        scans.scanIfStale()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

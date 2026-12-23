@@ -108,6 +108,18 @@ class EpubMetadataReaderTest {
     }
 
     @Test
+    fun `structure files over 2 MiB fail instead of filling the memory`() {
+        listOf("META-INF/container.xml", "content.opf").forEach { name ->
+            fun readPadded(size: Int): EpubReadResult {
+                val bytes = epub(METADATA, 1, cover = null, padding = mapOf(name to size))
+                return read(Uri.fromFile(folder.newFile().apply { writeBytes(bytes) }))
+            }
+            assertTrue(name, readPadded(1024 * 1024) is EpubReadResult.Success)
+            assertTrue(name, readPadded(2 * 1024 * 1024) is EpubReadResult.Failed)
+        }
+    }
+
+    @Test
     fun `corrupt file fails`() {
         val file = folder.newFile("broken.epub").apply { writeText("not a zip") }
         assertTrue(read(Uri.fromFile(file)) is EpubReadResult.Failed)
@@ -228,18 +240,19 @@ private fun collection(
     """<meta refines="#c" property="group-position">$position</meta>""" +
     type?.let { """<meta refines="#c" property="collection-type">$it</meta>""" }.orEmpty()
 
-private fun png(): ByteArray =
+internal fun png(): ByteArray =
     ByteArrayOutputStream()
         .also { out ->
             Bitmap.createBitmap(2, 3, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
         }.toByteArray()
 
 // Same shape as docs/spikes/fixtures/make_synthetic_epub.py plus lncrawl's non-linear cover page at the spine start.
-private fun epub(
+internal fun epub(
     metadata: String,
     chapters: Int,
     cover: ByteArray?,
     itemAttributes: String = "",
+    padding: Map<String, Int> = emptyMap(),
 ): ByteArray {
     val names = listOf("cover.xhtml") + (1..chapters).map { "chapter_%05d.xhtml".format(it) }
     val items =
@@ -265,6 +278,8 @@ private fun epub(
                 ) {
                     zip.putNextEntry(ZipEntry(name))
                     zip.write(bytes)
+                    // Trailing spaces keep the XML valid, so only its size can make it fail.
+                    padding[name]?.let { zip.write(ByteArray(it) { ' '.code.toByte() }) }
                 }
                 (texts + names.associateWith { page }).forEach { (name, text) -> put(name, text.toByteArray()) }
                 cover?.let { put("cover.png", it) }
