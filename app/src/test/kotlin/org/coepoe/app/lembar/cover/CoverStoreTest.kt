@@ -8,6 +8,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,6 +17,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 
 private const val IDENTITY = "source-a:dir/book.epub"
 
@@ -83,13 +85,13 @@ class CoverStoreTest {
     }
 
     @Test
-    fun `failed write is null, keeps the stored cover and leaves no partial file`() {
+    fun `failed write throws, keeps the stored cover and leaves no partial file`() {
         val stored = File(checkNotNull(save(jpeg(20, 30))))
         val before = stored.readBytes()
         // A directory in the way of the temporary file makes opening it fail on every platform.
         val temporary = File(directory, "${stored.nameWithoutExtension}.tmp").apply { mkdir() }
 
-        assertNull(save(jpeg(40, 60)))
+        assertThrows(IOException::class.java) { save(jpeg(40, 60)) }
         assertArrayEquals(before, stored.readBytes())
         assertTrue(!temporary.exists())
     }

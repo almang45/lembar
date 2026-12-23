@@ -27,7 +27,7 @@ private val CHILD_COLUMNS =
 private val FORMATS =
     mapOf("epub" to BookFormat.EPUB, "cbz" to BookFormat.CBZ, "cbr" to BookFormat.CBR, "cb7" to BookFormat.CB7)
 
-/** Not [complete] when a subfolder could not be listed: a file absent from [files] may still exist. */
+/** Not [complete] when a folder was listed only in part or not at all: a file absent from [files] may still exist. */
 class FolderListing(
     val files: List<ScannedFile>,
     val complete: Boolean,
@@ -121,7 +121,8 @@ class LocalFolders
                         val items = generateSequence { if (cursor.moveToNext()) cursor.toChild() else null }.toList()
                         // Cloud providers answer with what they have while the rest is still loading.
                         val loading = cursor.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true
-                        Children(items, complete = !loading)
+                        val failed = cursor.extras?.containsKey(DocumentsContract.EXTRA_ERROR) == true
+                        Children(items, complete = !loading && !failed)
                     }
             }.onFailure { Timber.w("cannot list folder: %s", it.javaClass.simpleName) }
                 .getOrNull()

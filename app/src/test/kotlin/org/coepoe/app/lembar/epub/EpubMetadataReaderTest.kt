@@ -108,14 +108,14 @@ class EpubMetadataReaderTest {
     }
 
     @Test
-    fun `structure files over 8 MiB fail instead of filling the memory`() {
+    fun `structure files over 2 MiB fail instead of filling the memory`() {
         listOf("META-INF/container.xml", "content.opf").forEach { name ->
             fun readPadded(size: Int): EpubReadResult {
                 val bytes = epub(METADATA, 1, cover = null, padding = mapOf(name to size))
                 return read(Uri.fromFile(folder.newFile().apply { writeBytes(bytes) }))
             }
             assertTrue(name, readPadded(1024 * 1024) is EpubReadResult.Success)
-            assertTrue(name, readPadded(8 * 1024 * 1024) is EpubReadResult.Failed)
+            assertTrue(name, readPadded(2 * 1024 * 1024) is EpubReadResult.Failed)
         }
     }
 

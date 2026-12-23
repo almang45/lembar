@@ -16,11 +16,14 @@ import org.readium.r2.shared.util.data.ReadError
 import org.readium.r2.shared.util.data.Readable
 import org.readium.r2.shared.util.flatMap
 import org.readium.r2.shared.util.format.Format
+import org.readium.r2.shared.util.getOrElse
 import org.readium.r2.shared.util.resource.Resource
 import org.readium.r2.shared.util.zip.ZipArchiveOpener
+import timber.log.Timber
+import java.io.IOException
 
-// Far above any real OPF or table of contents: some 40,000 chapters.
-private const val MAX_WHOLE_ENTRY_BYTES = 8L * 1024 * 1024
+// Some 10,000 chapters. Parsed, a file of many tiny elements takes far more memory than its size.
+private const val MAX_WHOLE_ENTRY_BYTES = 2L * 1024 * 1024
 
 /**
  * Hides the content:// address from Readium, which otherwise serves a range of a ZIP entry declared under 5 MiB by
@@ -76,6 +79,18 @@ internal suspend fun Resource.readAtMost(maxBytes: Long): Try<ByteArray, ReadErr
                 Try.failure(ReadError.UnsupportedOperation(DebugError("more than $limit bytes")))
             }
         }
+    }
+
+/**
+ * The bytes, or null when the entry itself is damaged or too large.
+ *
+ * @throws IOException when the file could not be read, which another try may solve
+ */
+internal fun Try<ByteArray, ReadError>.orNullIfDamaged(entry: String): ByteArray? =
+    getOrElse {
+        if (it is ReadError.Access || it is ReadError.OutOfMemory) throw IOException(it.classNames())
+        Timber.w("damaged %s: %s", entry, it.classNames())
+        null
     }
 
 /** What went wrong, without the messages: they may quote a URI. */

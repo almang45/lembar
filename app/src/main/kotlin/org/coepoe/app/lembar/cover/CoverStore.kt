@@ -40,6 +40,8 @@ class CoverStore
          * Stores the thumbnail of [image], an encoded picture, and returns its path for `book.coverPath`. The file
          * is named after the book's [identity], so a rescan replaces it. Null when there is no usable cover.
          *
+         * @throws IOException when the thumbnail cannot be written, e.g. on a full disk
+         *
          * shortcut: comics have no cover yet, pass the first page in NaturalOrder once F3 can read archives.
          */
         suspend fun save(
@@ -49,15 +51,9 @@ class CoverStore
             if (image == null) return null
             return withContext(serial) {
                 val name = nameOf(identity)
-                try {
-                    val thumbnail = decodeThumbnail(image)
-                    if (thumbnail == null) Timber.w("undecodable cover for %s", name)
-                    thumbnail?.let { write(it, name).path }
-                } catch (e: IOException) {
-                    // Class name only: the message holds the file's path.
-                    Timber.w("cannot store cover %s: %s", name, e.javaClass.simpleName)
-                    null
-                }
+                val thumbnail = decodeThumbnail(image)
+                if (thumbnail == null) Timber.w("undecodable cover for %s", name)
+                thumbnail?.let { write(it, name).path }
             }
         }
 
@@ -68,6 +64,7 @@ class CoverStore
                 try {
                     Files.deleteIfExists(File(directory, "$name.webp").toPath())
                 } catch (e: IOException) {
+                    // Class name only: the message holds the file's path.
                     Timber.w("cannot delete cover %s: %s", name, e.javaClass.simpleName)
                 }
             }

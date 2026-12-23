@@ -78,7 +78,8 @@ class ScanWorker(
             throw e
         } catch (e: Exception) {
             Timber.e("scan failed: %s", e.javaClass.simpleName)
-            Result.failure()
+            // A failure would also cancel the scans queued behind this one.
+            Result.success()
         } finally {
             notification.cancel()
         }

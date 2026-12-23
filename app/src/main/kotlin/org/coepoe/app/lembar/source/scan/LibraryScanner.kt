@@ -51,7 +51,10 @@ class LibraryScanner
         private val comicInfoReader: ComicInfoReader,
         private val covers: CoverStore,
     ) {
-        /** With [staleOnly], skips the sources scanned in the last 15 minutes. */
+        /**
+         * With [staleOnly], skips the sources scanned in the last 15 minutes. Sources in error are tried too: their
+         * folder may be back.
+         */
         suspend fun scan(
             staleOnly: Boolean,
             onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
@@ -60,7 +63,7 @@ class LibraryScanner
                 .sourceDao()
                 .observeAll()
                 .first()
-                .filter { it.kind == SourceKind.LOCAL_TREE && it.state == SourceState.OK }
+                .filter { it.kind == SourceKind.LOCAL_TREE }
                 .filter { !staleOnly || it.isStale() }
                 .fold(ScanReport()) { report, source -> report + scanSource(source, onProgress) }
 
@@ -72,7 +75,11 @@ class LibraryScanner
             source: SourceEntity,
             onProgress: (done: Int, total: Int) -> Unit,
         ): ScanReport {
-            val report = folders.listBooks(source.uriOrUrl.toUri())?.let { update(source, it, onProgress) }
+            val listing = folders.listBooks(source.uriOrUrl.toUri())
+            if (listing != null && source.state == SourceState.ERROR) {
+                db.sourceDao().setState(source.id, SourceState.OK)
+            }
+            val report = listing?.let { update(source, it, onProgress) }
             if (report == null) db.sourceDao().setState(source.id, SourceState.ERROR)
             return report ?: ScanReport()
         }
@@ -93,10 +100,11 @@ class LibraryScanner
                     if (folders.findName(source.uriOrUrl.toUri()) == null) return null
                 }
             }
-            // Only the location goes: the book stays, with its progress (PLAN.md 5.1).
+            // An incomplete listing proves no file missing, and leaves the source due for another scan.
             val missing = if (listing.complete) diff.missing else emptyList()
+            // Only the location goes: the book stays, with its progress (PLAN.md 5.1).
             db.bookLocationDao().delete(missing)
-            db.sourceDao().setLastScanAt(source.id, System.currentTimeMillis())
+            if (listing.complete) db.sourceDao().setLastScanAt(source.id, System.currentTimeMillis())
             return ScanReport(diff.changed.size - failed, failed, missing.size)
         }
 
@@ -116,11 +124,22 @@ class LibraryScanner
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Hashed: a URI holds folder and file names.
-                val id = UUID.nameUUIDFromBytes(file.uri.toByteArray())
-                Timber.w("scan failed for file %s: %s", id, e.javaClass.simpleName)
+                logFailure(file, e)
+                false
+            } catch (e: OutOfMemoryError) {
+                // Parsing one oversized file; its memory is free again here.
+                logFailure(file, e)
                 false
             }
+
+        private fun logFailure(
+            file: ScannedFile,
+            error: Throwable,
+        ) {
+            // Hashed: a URI holds folder and file names.
+            val id = UUID.nameUUIDFromBytes(file.uri.toByteArray())
+            Timber.w("scan failed for file %s: %s", id, error.javaClass.simpleName)
+        }
 
         private suspend fun store(
             source: SourceEntity,

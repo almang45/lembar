@@ -8,10 +8,9 @@ import kotlinx.coroutines.withContext
 import org.coepoe.app.lembar.source.BoundedZipOpener
 import org.coepoe.app.lembar.source.UncachedContent
 import org.coepoe.app.lembar.source.classNames
-import org.readium.r2.shared.util.data.ReadError
+import org.coepoe.app.lembar.source.orNullIfDamaged
 import org.readium.r2.shared.util.getOrElse
 import org.readium.r2.shared.util.use
-import timber.log.Timber
 import java.io.IOException
 import javax.inject.Inject
 
@@ -34,11 +33,7 @@ class ComicInfoReader
                     val archive =
                         BoundedZipOpener.sniffOpen(content).getOrElse { throw IOException(it.classNames()) }.container
                     val url = archive.entries.firstOrNull { it.path.equals("ComicInfo.xml", ignoreCase = true) }
-                    url?.let { archive[it] }?.read()?.getOrElse {
-                        if (it is ReadError.Access) throw IOException(it.classNames())
-                        Timber.w("unreadable ComicInfo.xml: %s", it.classNames())
-                        null
-                    }
+                    url?.let { archive[it] }?.read()?.orNullIfDamaged("ComicInfo.xml")
                 }
             }
     }

@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.coepoe.app.lembar.LembarApp
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -20,9 +21,37 @@ class ScanWorkerTest {
     @After
     fun tearDown() = Timber.uprootAll()
 
+    private val app = RuntimeEnvironment.getApplication()
+    private val logs = mutableListOf<String>()
+
+    private fun run(): ListenableWorker.Result {
+        Timber.plant(
+            object : Timber.Tree() {
+                override fun log(
+                    priority: Int,
+                    tag: String?,
+                    message: String,
+                    t: Throwable?,
+                ) {
+                    logs += message
+                }
+            },
+        )
+        return runBlocking { TestListenableWorkerBuilder<ScanWorker>(app).build().doWork() }
+    }
+
     @Test
     fun `worker gets its scanner from Hilt`() {
-        val worker = TestListenableWorkerBuilder<ScanWorker>(RuntimeEnvironment.getApplication()).build()
-        assertEquals(ListenableWorker.Result.success(), runBlocking { worker.doWork() })
+        assertEquals(ListenableWorker.Result.success(), run())
+        assertEquals(listOf("scan done: 0 stored, 0 failed, 0 missing"), logs)
+    }
+
+    @Test
+    fun `broken database is logged and does not fail the scans queued behind`() {
+        // A directory in place of the file: the database cannot be opened.
+        app.getDatabasePath("lembar.db").mkdirs()
+
+        assertEquals(ListenableWorker.Result.success(), run())
+        assertTrue(logs.toString(), logs.any { it.startsWith("scan failed: ") })
     }
 }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import org.coepoe.app.lembar.source.BoundedZipOpener
 import org.coepoe.app.lembar.source.UncachedContent
 import org.coepoe.app.lembar.source.classNames
+import org.coepoe.app.lembar.source.orNullIfDamaged
 import org.coepoe.app.lembar.source.readAtMost
 import org.readium.r2.shared.publication.Metadata
 import org.readium.r2.shared.publication.Publication
@@ -36,7 +37,7 @@ import javax.inject.Inject
 private const val MAX_COVER_BYTES = 32L * 1024 * 1024
 
 sealed interface EpubReadResult {
-    /** [cover] is the encoded image as stored in the EPUB, null when it has none or it cannot be read. */
+    /** [cover] is the encoded image as stored in the EPUB, null when it has none or it is damaged. */
     class Success(
         val metadata: EpubMetadata,
         val cover: ByteArray?,
@@ -102,10 +103,7 @@ class EpubMetadataReader
             // From the archive, not the publication: a cover marked as obfuscated would be inflated whole there.
             val archive = (asset as? ContainerAsset)?.container
             val resource = linkWithRel("cover")?.let { archive?.get(it.url()) } ?: return null
-            return resource.use { it.readAtMost(MAX_COVER_BYTES) }.getOrElse {
-                Timber.w("unreadable cover: %s", it.classNames())
-                null
-            }
+            return resource.use { it.readAtMost(MAX_COVER_BYTES) }.orNullIfDamaged("cover")
         }
 
         private fun failure(error: Error): EpubReadResult {

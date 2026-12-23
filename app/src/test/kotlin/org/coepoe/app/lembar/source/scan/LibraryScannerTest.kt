@@ -6,6 +6,7 @@ import android.content.Intent
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -54,6 +55,7 @@ class FakeTree : ContentProvider() {
     val opened = mutableListOf<String>()
     val unlistable = mutableSetOf<String>()
     var onOpen: () -> Unit = {}
+    var childrenExtras: Bundle = Bundle.EMPTY
 
     override fun query(
         uri: Uri,
@@ -68,6 +70,7 @@ class FakeTree : ContentProvider() {
         if (!file.exists()) return null
         val rows = if (uri.lastPathSegment == "children") file.listFiles().orEmpty().toList() else listOf(file)
         return MatrixCursor(projection).apply {
+            extras = childrenExtras
             rows.sorted().forEach { row ->
                 val values =
                     mapOf(
@@ -132,6 +135,7 @@ class LibraryScannerTest {
     private val scanner =
         LibraryScanner(db, LocalFolders(app), EpubMetadataReader(app), ComicInfoReader(app), CoverStore(app))
     private val logs = mutableListOf<String>()
+    private var onLog: (message: String) -> Unit = {}
     private lateinit var sourceId: String
 
     @Before
@@ -149,6 +153,7 @@ class LibraryScannerTest {
                     t: Throwable?,
                 ) {
                     logs += message
+                    onLog(message)
                 }
             },
         )
@@ -287,7 +292,7 @@ class LibraryScannerTest {
     }
 
     @Test
-    fun `revoked grant marks the source, which is then skipped`() {
+    fun `revoked grant marks the source until the folder opens again`() {
         write("a.epub", novel("a"))
         scan()
         revoke()
@@ -298,8 +303,55 @@ class LibraryScannerTest {
 
         app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         write("b.epub", novel("b"))
-        assertEquals(ScanReport(), scan())
-        assertEquals(1, books().size)
+        assertEquals(ScanReport(stored = 1), scan())
+        assertEquals(SourceState.OK, source().state)
+        assertEquals(2, books().size)
+    }
+
+    @Test
+    fun `file that exhausts the memory does not stop the scan`() {
+        write("a.cbz", comic("<ComicInfo><Title>x</Oops>"))
+        write("b.epub", novel("b"))
+        // Readium handles this error while it opens a file, so raise it where XML is parsed: from the parser's log.
+        onLog = { if (it.startsWith("malformed ComicInfo.xml")) throw OutOfMemoryError() }
+
+        assertEquals(ScanReport(stored = 1, failed = 1), scan())
+        assertEquals(SourceState.OK, source().state)
+        assertEquals(listOf("Title b"), books().map { it.title })
+    }
+
+    @Test
+    fun `book whose thumbnail cannot be written is tried again`() {
+        write("a.epub", novel("a"))
+        val thumbnails = File(app.filesDir, "thumbs").apply { writeText("in the way of the folder") }
+        assertEquals(ScanReport(failed = 1), scan())
+
+        assertTrue(thumbnails.delete())
+        assertEquals(ScanReport(stored = 1), scan())
+        assertNotNull(book("epub:a").coverPath)
+    }
+
+    @Test
+    fun `partial listing removes no location and leaves the source due`() {
+        write("a.epub", novel("a"))
+        write("b.epub", novel("b"))
+        scan()
+        runBlocking { db.sourceDao().setLastScanAt(sourceId, 1) }
+        File(temporary.root, "Books/b.epub").delete()
+
+        listOf(
+            Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) },
+            Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "offline") },
+        ).forEach {
+            provider.childrenExtras = it
+            assertEquals(ScanReport(), scan())
+            assertEquals(2, locations().size)
+            assertEquals(1L, source().lastScanAt)
+        }
+
+        provider.childrenExtras = Bundle.EMPTY
+        assertEquals(ScanReport(missing = 1), scan())
+        assertEquals(1, locations().size)
     }
 
     @Test
