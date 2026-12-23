@@ -122,7 +122,7 @@ private fun Fields(
     var title by rememberSaveable { mutableStateOf(details.book.title) }
     var authors by rememberSaveable { mutableStateOf(details.book.authors.orEmpty()) }
     var series by rememberSaveable { mutableStateOf(details.seriesName.orEmpty()) }
-    var number by rememberSaveable { mutableStateOf(details.book.seriesIndex?.let(::formatIndex).orEmpty()) }
+    var number by rememberSaveable { mutableStateOf(details.book.seriesIndex?.let { formatIndex(it) } ?: "") }
     // Indonesian keyboards offer a decimal comma.
     val index = parseIndex(number.trim().replace(',', '.'))
     val numberIsValid = number.isBlank() || index != null

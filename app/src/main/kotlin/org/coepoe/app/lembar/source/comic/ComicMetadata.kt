@@ -103,8 +103,7 @@ private fun parseFields(xml: ByteArray): Map<String, String> {
     return fields
 }
 
-/** Reads at most about [MAX_COMIC_INFO_BYTES]: a zip bomb ends up as a truncated document instead of an OOM. */
-/** Reads little more than [limit] bytes at most. */
+/** Reads at most about [limit] bytes: a zip bomb ends up as a truncated document instead of an OOM. */
 internal fun InputStream.readCapped(limit: Int): ByteArray {
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
