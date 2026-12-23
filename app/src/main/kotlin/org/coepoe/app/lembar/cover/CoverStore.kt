@@ -143,6 +143,9 @@ private fun orientationOf(image: ByteArray): Int =
     } catch (e: OutOfMemoryError) {
         // The parser allocates whatever length a damaged PNG claims.
         withoutExif(e)
+    } catch (e: StackOverflowError) {
+        // The parser recurses once per chained directory.
+        withoutExif(e)
     }
 
 private fun withoutExif(error: Throwable): Int {
