@@ -1,0 +1,115 @@
+package org.coepoe.app.lembar.ui
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.room3.Room
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import androidx.test.core.app.ActivityScenario
+import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.coepoe.app.lembar.LembarApp
+import org.coepoe.app.lembar.MainActivity
+import org.coepoe.app.lembar.data.BookEntity
+import org.coepoe.app.lembar.data.BookFormat
+import org.coepoe.app.lembar.data.BookType
+import org.coepoe.app.lembar.data.LembarDatabase
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import timber.log.Timber
+
+private const val TIMEOUT_MS = 10_000L
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+// The real application and activity: navigation, Hilt and the database together.
+@Config(application = LembarApp::class, qualifiers = "w400dp-h2000dp")
+class LibraryScreensTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    // Robolectric does not run the startup provider that initializes WorkManager.
+    @Before
+    fun setUp() = WorkManagerTestInitHelper.initializeTestWorkManager(RuntimeEnvironment.getApplication())
+
+    @After
+    fun tearDown() = Timber.uprootAll()
+
+    private fun <T> withDatabase(block: suspend (LembarDatabase) -> T): T {
+        val db =
+            Room
+                .databaseBuilder<LembarDatabase>(RuntimeEnvironment.getApplication(), "lembar.db")
+                .setDriver(AndroidSQLiteDriver())
+                .build()
+        return try {
+            runBlocking { block(db) }
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), TIMEOUT_MS)
+
+    private fun click(text: String) {
+        awaitText(text)
+        compose.onNodeWithText(text).performClick()
+    }
+
+    @Test
+    fun `empty library points to the folders`() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Choose folders")
+            awaitText("Add folder")
+        }
+    }
+
+    @Test
+    fun `book is found, edited and shown with its new details`() {
+        withDatabase { db ->
+            listOf("Alpha", "Beta").forEach {
+                db.bookDao().insert(BookEntity(it, it, BookType.NOVEL, BookFormat.EPUB, title = it, addedAt = 1))
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntilAtLeastOneExists(hasContentDescription("Cover of Alpha"), TIMEOUT_MS)
+            click("Open library")
+            awaitText("Beta")
+            compose.onNodeWithText("Search title, author or series").performTextInput("alp")
+            compose.waitUntilDoesNotExist(hasText("Beta"), TIMEOUT_MS)
+            click("List")
+            click("Alpha")
+            awaitText("Unread · EPUB")
+            click("Edit")
+
+            awaitText("Number in series")
+            compose.onNodeWithText("Number in series").performTextInput("x")
+            compose.onNodeWithText("Save").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithText("Number in series").performTextReplacement("2,5")
+            compose.onNodeWithText("Series").performTextInput("Saga")
+            compose.onNodeWithText("Title").performTextReplacement("Gamma")
+            compose.onNodeWithText("Save").performClick()
+
+            click("Series: Saga #2.5")
+            awaitText("Saga #2.5")
+            awaitText("Gamma")
+        }
+
+        val book = withDatabase { db -> db.bookDao().observe("Alpha").first() }
+        assertEquals("Gamma" to true, book?.run { title to metadataLocked })
+    }
+}

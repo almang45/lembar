@@ -37,8 +37,9 @@ class CoverStore
         private val serial = Dispatchers.IO.limitedParallelism(1)
 
         /**
-         * Stores the thumbnail of [image], an encoded picture, and returns its path for `book.coverPath`. The file
-         * is named after the book's [identity], so a rescan replaces it. Null when there is no usable cover.
+         * Stores the thumbnail of [image], an encoded picture, and returns its path for `book.coverPath`. Null when
+         * there is no usable cover. Another image gets another path, so screens and Coil's cache notice the change;
+         * the caller deletes the previous file once the new path is in the database.
          *
          * @throws IOException when the thumbnail cannot be written, e.g. on a full disk
          *
@@ -50,19 +51,19 @@ class CoverStore
         ): String? {
             if (image == null) return null
             return withContext(serial) {
-                val name = nameOf(identity)
+                val name = nameOf(identity, image)
                 val thumbnail = decodeThumbnail(image)
                 if (thumbnail == null) Timber.w("undecodable cover for %s", name)
                 thumbnail?.let { write(it, name).path }
             }
         }
 
-        /** Removes the thumbnail of a book that is gone or lost its cover. */
-        suspend fun delete(identity: String) {
+        /** Removes a thumbnail that [save] returned and no book uses any more. */
+        suspend fun delete(coverPath: String) {
             withContext(serial) {
-                val name = nameOf(identity)
+                val name = File(coverPath).name
                 try {
-                    Files.deleteIfExists(File(directory, "$name.webp").toPath())
+                    Files.deleteIfExists(File(directory, name).toPath())
                 } catch (e: IOException) {
                     // Class name only: the message holds the file's path.
                     Timber.w("cannot delete cover %s: %s", name, e.javaClass.simpleName)
@@ -71,9 +72,12 @@ class CoverStore
         }
 
         // The identity may hold a path: hashed, it is a safe file name and stays out of the logs.
-        private fun nameOf(identity: String) = UUID.nameUUIDFromBytes(identity.toByteArray()).toString()
+        private fun nameOf(
+            identity: String,
+            image: ByteArray,
+        ) = "${UUID.nameUUIDFromBytes(identity.toByteArray())}-${UUID.nameUUIDFromBytes(image)}"
 
-        /** Written aside and renamed, so a reader never sees half a file and a failure keeps the previous cover. */
+        /** Written aside and renamed, so a reader never sees half a file. */
         private fun write(
             thumbnail: Bitmap,
             name: String,

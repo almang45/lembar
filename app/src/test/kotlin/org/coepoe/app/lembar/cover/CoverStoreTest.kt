@@ -6,7 +6,6 @@ import android.graphics.Color
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -62,15 +61,15 @@ class CoverStoreTest {
     }
 
     @Test
-    fun `new cover replaces the old one of the same book only`() {
+    fun `path changes with the image and the book only`() {
         val first = save(jpeg(20, 30))
         val other = save(jpeg(20, 30), identity = "epub:other")
         val second = save(jpeg(40, 60))
 
-        assertEquals(first, second)
-        assertNotEquals(first, other)
+        assertEquals(first, save(jpeg(20, 30)))
+        assertEquals(3, setOf(first, other, second).size)
         assertEquals(40 to 60, size(File(checkNotNull(second))))
-        assertEquals(2, directory.list()?.size)
+        assertEquals(3, directory.list()?.size)
     }
 
     @Test
@@ -91,19 +90,19 @@ class CoverStoreTest {
         // A directory in the way of the temporary file makes opening it fail on every platform.
         val temporary = File(directory, "${stored.nameWithoutExtension}.tmp").apply { mkdir() }
 
-        assertThrows(IOException::class.java) { save(jpeg(40, 60)) }
+        assertThrows(IOException::class.java) { save(jpeg(20, 30)) }
         assertArrayEquals(before, stored.readBytes())
         assertTrue(!temporary.exists())
     }
 
     @Test
-    fun `delete removes the cover of that book only`() {
-        save(jpeg(20, 30))
+    fun `delete removes that cover only`() {
+        val path = checkNotNull(save(jpeg(20, 30)))
         val other = save(jpeg(20, 30), identity = "epub:other")
 
         runBlocking {
-            store.delete(IDENTITY)
-            store.delete(IDENTITY)
+            store.delete(path)
+            store.delete(path)
         }
 
         assertEquals(listOf(other), directory.listFiles()?.map { it.path })

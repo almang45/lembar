@@ -145,6 +145,21 @@ class DaoTest {
         }
 
     @Test
+    fun lockedBookKeepsItsCover() =
+        runBlocking {
+            val dao = db.bookDao()
+            dao.insert(book.copy(coverPath = "picked.webp", metadataLocked = true))
+            dao.insert(book.copy(id = "b2", identity = "epub:2", metadataLocked = true))
+
+            dao.upsertByIdentity(book.copy(coverPath = "scanned.webp"))
+            dao.upsertByIdentity(book.copy(identity = "epub:2", coverPath = "scanned.webp"))
+
+            assertEquals("picked.webp", dao.get("b1")?.coverPath)
+            assertEquals("scanned.webp", dao.get("b2")?.coverPath)
+            assertEquals(0, dao.clearCoverIfUnlocated("b1"))
+        }
+
+    @Test
     fun addingTheSameFolderTwiceKeepsOneSource() =
         runBlocking {
             val dao = db.sourceDao()

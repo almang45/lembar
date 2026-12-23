@@ -149,6 +149,8 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test)
     testImplementation(libs.androidx.room.testing)
     testImplementation(libs.androidx.work.testing)
 }

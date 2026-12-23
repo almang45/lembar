@@ -225,7 +225,7 @@ class SourcesViewModelTest {
 
             viewModel.onFolderPicked(novel, null).join()
 
-            assertEquals(R.string.sources_error_generic, viewModel.message.value)
+            assertEquals(R.string.error_generic, viewModel.message.value)
             assertEquals(emptyList<SourceEntity>(), sources())
             assertEquals(emptyList<Uri>(), grants())
         }
@@ -238,7 +238,7 @@ class SourcesViewModelTest {
 
             viewModel.onFolderPicked(novel, null).join()
 
-            assertEquals(R.string.sources_error_generic, viewModel.message.value)
+            assertEquals(R.string.error_generic, viewModel.message.value)
             assertEquals(listOf(novel), grants())
         }
 
@@ -250,7 +250,7 @@ class SourcesViewModelTest {
 
             viewModel.remove(sources().single()).join()
 
-            assertEquals(R.string.sources_error_generic, viewModel.message.value)
+            assertEquals(R.string.error_generic, viewModel.message.value)
             assertEquals(listOf(SourceState.OK), states())
             assertEquals(listOf(novel), grants())
         }
