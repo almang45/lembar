@@ -73,6 +73,71 @@ Catatan:
 
 Terverifikasi 22 Des 2026 di Pixel 6, Android 17 (API 37), lewat kabel USB dengan versi 0.0.1 (versionCode 1): pasang baru dan update `-r` sukses tanpa blokir developer verification, cold start 131 ms tanpa crash.
 
+## Memasukkan EPUB ke HP
+
+Lembar hanya membaca folder yang dipilih di layar **Sumber**, termasuk subfoldernya; cara file sampai ke folder itu bebas ([PLAN.md](PLAN.md) D3). Contoh di bawah memakai `Documents/Lembar` di penyimpanan bersama HP. Jangan pakai root penyimpanan, folder `Download` langsung, atau `Android/data`: pemilih folder Android menolaknya.
+
+Nama tombol ditulis dalam bahasa Indonesia; di HP berbahasa lain: Sumber = Sources, Tambah folder = Add folder, Pindai = Scan now, Beri izin ulang = Grant access again.
+
+Langkah di bagian ini disusun dari kode app dan dokumentasi Syncthing, **belum diuji di HP**.
+
+### Opsi A: Syncthing (untuk EPUB yang sering diperbarui)
+
+1. Pasang [Syncthing](https://syncthing.net/downloads/) di mesin sumber dan Syncthing-Fork di HP (Google Play atau F-Droid; app Android resminya sudah dihentikan). Di HP, beri izin akses semua file dan kecualikan dari optimasi baterai.
+2. Pasangkan kedua perangkat lewat Device ID.
+3. Di mesin sumber, tambahkan folder berisi EPUB (`<folder-epub>`), set **Folder Type** ke **Send Only**, dan bagikan ke HP.
+4. Masih di mesin sumber, isi **Ignore Patterns** folder itu supaya file sementara dari alat pembuat EPUB tidak ikut terkirim. Sesuaikan polanya; daftar ini berlaku per perangkat dan tidak ikut tersinkron.
+
+   ```text
+   *.tmp
+   *.part
+   .DS_Store
+   ```
+
+5. Di HP, terima folder itu, arahkan ke `Documents/Lembar`, dan set **Folder Type** ke **Receive Only**.
+6. Tunggu sampai status folder di HP **Up to Date**, lalu lanjut ke [Tambahkan ke Lembar](#tambahkan-ke-lembar).
+
+File yang dihapus di mesin sumber juga terhapus di HP. Bukunya tetap ada di pustaka Lembar beserta progresnya, tetapi filenya tidak ada lagi.
+
+### Opsi B: salin manual
+
+Lewat `adb` (HP sudah disiapkan seperti di [Install di HP](#install-di-hp)):
+
+```sh
+adb shell mkdir -p /sdcard/Documents/Lembar
+adb push <folder-epub>/. /sdcard/Documents/Lembar/
+```
+
+Lewat USB/MTP: sambungkan kabel, pilih mode **File transfer** di notifikasi USB HP, lalu salin EPUB ke `Documents/Lembar`. macOS butuh aplikasi MTP tambahan; `adb push` lebih sederhana di sana.
+
+Untuk memperbarui buku, timpa file dengan nama yang sama. Pilih satu opsi per folder: file yang disalin manual ke folder Receive Only dianggap perubahan lokal, dan terhapus kalau **Revert Local Changes** dipakai.
+
+### Tambahkan ke Lembar
+
+1. Di beranda, buka **Sumber** (atau **Pilih folder** kalau pustaka masih kosong).
+2. Ketuk **Tambah folder**, pilih `Documents/Lembar`, lalu setujui izin aksesnya. Folder tampil dengan status **Izin aktif** dan langsung dipindai.
+3. Setelah ada file baru, ketuk **Pindai** di beranda, Pustaka, atau Sumber (atau tarik layar ke bawah di beranda atau Pustaka). Tanpa itu, Lembar memindai sendiri saat dibuka kalau pemindaian terakhir sudah lebih dari 15 menit. Hanya file baru atau berubah yang dibaca ulang.
+
+### Kalau ada masalah
+
+**Buku tidak muncul**
+
+- **Sumber menampilkan "Folder tidak bisa dibuka: izin dicabut atau folder hilang":** pastikan foldernya masih ada, ketuk **Beri izin ulang**, lalu pilih folder yang **sama**; folder lain ditolak. Buku dan progres tetap tersimpan.
+- **Folder berstatus "Izin aktif":** pastikan file ada di HP (`adb shell ls -R /sdcard/Documents/Lembar`) dan berekstensi `.epub`. File dan folder yang namanya diawali titik dilewati.
+- **File tidak sampai ke HP:** cek daftar item gagal di Syncthing. Penyimpanan Android menolak nama file yang memuat `" * / : < > ? \ |`; ganti namanya di mesin sumber.
+- **Dua file tampil sebagai satu buku:** `dc:identifier` keduanya sama. Lembar menganggapnya buku yang sama, jadi beri identifier yang berbeda.
+- **File rusak** dilewati tanpa pesan di layar dan dicoba lagi pada pemindaian berikutnya. Alasannya hanya ada di [Log](#log), yang cuma bisa diambil dari build debug.
+
+**Judul atau sampul salah**
+
+- Judul diambil dari metadata EPUB (nama file kalau kosong), sampul dari gambar yang ditandai sebagai cover di EPUB. Perbaiki EPUB di mesin sumber, kirim ulang, lalu **Pindai**.
+- Bisa juga diperbaiki di HP: buka detail buku, **Edit**, ubah **Judul** atau **Pilih sampul**, lalu **Simpan**. Setelah itu metadata buku terkunci (`metadataLocked`): pemindaian tidak lagi mengubah judul, penulis, deskripsi, seri, dan sampulnya, walaupun EPUB diperbarui. Belum ada tombol untuk membuka kunci; perubahan berikutnya harus lewat **Edit** lagi. Isi buku tetap mengikuti file terbaru.
+
+**File sedang disinkron atau disalin**
+
+- Syncthing menulis ke file sementara `.syncthing.<nama>.tmp` dan baru mengganti namanya setelah lengkap. Lembar melewati file itu, jadi buku baru muncul setelah sinkronisasi selesai; tunggu **Up to Date**, lalu **Pindai**.
+- `adb push` dan MTP bisa menulis langsung ke nama akhir, jadi file yang baru tersalin sebagian bisa gagal dibaca. Tunggu salinan selesai, lalu **Pindai**.
+
 ## Log
 
 Timber menulis satu objek JSON per baris (`ts`, `level`, `tag`, `msg`, `thread`, `error`) ke `files/logs/lembar.log` di storage internal app, maksimal 1 MB, lalu digulir ke `lembar.log.1` (jadi paling banyak 2 file). Build debug juga ke logcat; build release tidak mencatat level VERBOSE/DEBUG. Tidak ada analytics atau crash reporter pihak ketiga, dan log tidak boleh memuat rahasia (token, Auth Key, header, URL server).
