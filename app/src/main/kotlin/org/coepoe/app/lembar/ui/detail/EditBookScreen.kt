@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -153,6 +154,7 @@ private fun Fields(
     }
 }
 
+/** [value] is only the start; from then on the field holds the text itself, together with the cursor. */
 @Composable
 private fun Field(
     label: Int,
@@ -161,10 +163,16 @@ private fun Field(
     keyboard: KeyboardType = KeyboardType.Text,
     onChange: (String) -> Unit,
 ) {
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(value)) }
     OutlinedTextField(
-        value = value,
-        // Refused, not cut: a longer value from a file must keep its end.
-        onValueChange = { if (it.length <= maxOf(MAX_FIELD_LENGTH, value.length)) onChange(it) },
+        value = field,
+        onValueChange = {
+            // Refused whole, cursor included: a longer value from a file keeps its end, and Backspace its place.
+            if (it.text.length <= maxOf(MAX_FIELD_LENGTH, field.text.length)) {
+                field = it
+                onChange(it.text)
+            }
+        },
         modifier = Modifier.fillMaxWidth(),
         label = { Text(stringResource(label)) },
         isError = isError,

@@ -139,9 +139,16 @@ private fun orientationOf(image: ByteArray): Int =
         ExifInterface(image.inputStream())
             .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
     } catch (e: Exception) {
-        Timber.w("unreadable EXIF data: %s", e.javaClass.simpleName)
-        ExifInterface.ORIENTATION_NORMAL
+        withoutExif(e)
+    } catch (e: OutOfMemoryError) {
+        // The parser allocates whatever length a damaged PNG claims.
+        withoutExif(e)
     }
+
+private fun withoutExif(error: Throwable): Int {
+    Timber.w("unreadable EXIF data: %s", error.javaClass.simpleName)
+    return ExifInterface.ORIENTATION_NORMAL
+}
 
 /** BitmapFactory ignores the EXIF orientation, and the WebP file does not carry it. */
 private fun upright(
