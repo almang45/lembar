@@ -10,6 +10,7 @@ import org.readium.r2.shared.util.Try
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.archive.ArchiveOpener
 import org.readium.r2.shared.util.asset.ContainerAsset
+import org.readium.r2.shared.util.content.ContentResolverError
 import org.readium.r2.shared.util.content.ContentResource
 import org.readium.r2.shared.util.data.Container
 import org.readium.r2.shared.util.data.ReadError
@@ -29,11 +30,25 @@ private const val MAX_WHOLE_ENTRY_BYTES = 2L * 1024 * 1024
  * Hides the content:// address from Readium, which otherwise serves a range of a ZIP entry declared under 5 MiB by
  * inflating all of it, and fails when the range ends past the entry.
  */
-internal class UncachedContent(
-    uri: Uri,
-    resolver: ContentResolver,
-) : Resource by ContentResource(uri, resolver) {
+internal class UncachedContent private constructor(
+    private val content: Resource,
+) : Resource by content {
+    constructor(
+        uri: Uri,
+        resolver: ContentResolver,
+    ) : this(ContentResource(uri, resolver))
+
     override val sourceUrl: AbsoluteUrl? = null
+
+    // What the provider throws while opening escapes Readium, whose ZIP reader then calls the entry damaged.
+    override suspend fun read(range: LongRange?): Try<ByteArray, ReadError> =
+        try {
+            content.read(range)
+        } catch (e: IOException) {
+            Try.failure(ReadError.Access(ContentResolverError.IO(e)))
+        } catch (e: SecurityException) {
+            Try.failure(ReadError.Access(ContentResolverError.Forbidden(e)))
+        }
 }
 
 /**

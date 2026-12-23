@@ -253,6 +253,7 @@ internal fun epub(
     cover: ByteArray?,
     itemAttributes: String = "",
     padding: Map<String, Int> = emptyMap(),
+    coverFirst: Boolean = false,
 ): ByteArray {
     val names = listOf("cover.xhtml") + (1..chapters).map { "chapter_%05d.xhtml".format(it) }
     val items =
@@ -281,8 +282,9 @@ internal fun epub(
                     // Trailing spaces keep the XML valid, so only its size can make it fail.
                     padding[name]?.let { zip.write(ByteArray(it) { ' '.code.toByte() }) }
                 }
+                if (coverFirst) cover?.let { put("cover.png", it) }
                 (texts + names.associateWith { page }).forEach { (name, text) -> put(name, text.toByteArray()) }
-                cover?.let { put("cover.png", it) }
+                if (!coverFirst) cover?.let { put("cover.png", it) }
             }
         }.toByteArray()
 }

@@ -146,7 +146,20 @@ class LibraryScanner
             file: ScannedFile,
             scanned: ScannedBook,
         ) {
-            val book = scanned.book.copy(coverPath = covers.save(scanned.book.identity, scanned.cover))
+            var coverFailed = scanned.coverFailed
+            val coverPath =
+                try {
+                    covers.save(scanned.book.identity, scanned.cover)
+                } catch (e: IOException) {
+                    logFailure(file, e)
+                    coverFailed = true
+                    null
+                } catch (e: OutOfMemoryError) {
+                    logFailure(file, e)
+                    coverFailed = true
+                    null
+                }
+            val book = scanned.book.copy(coverPath = coverPath)
             val unusedCovers =
                 db.withWriteTransaction {
                     val replaced = db.bookLocationDao().forUri(source.id, file.uri)?.let { db.bookDao().get(it.bookId) }
@@ -162,8 +175,9 @@ class LibraryScanner
                             bookId = bookId,
                             sourceId = source.id,
                             uri = file.uri,
-                            size = file.size,
-                            lastModified = file.lastModified,
+                            // Without size and time the next scan reads the file again, for its cover.
+                            size = file.size.takeUnless { coverFailed },
+                            lastModified = file.lastModified.takeUnless { coverFailed },
                         ),
                     )
                     // The file now holds another book; the previous one stays for its progress, without its thumbnail.
@@ -198,7 +212,7 @@ class LibraryScanner
                     seriesIndex = metadata.series?.index,
                     addedAt = System.currentTimeMillis(),
                 )
-            return ScannedBook(book, metadata.series?.name, result.cover)
+            return ScannedBook(book, metadata.series?.name, result.cover, result.coverFailed)
         }
 
         /** shortcut: CBR and CB7 go by file and folder name only, read their ComicInfo.xml when F3 opens them. */
@@ -229,6 +243,7 @@ private class ScannedBook(
     val book: BookEntity,
     val series: String?,
     val cover: ByteArray?,
+    val coverFailed: Boolean = false,
 )
 
 private fun List<String>.toColumn(): String? = joinToString(", ").ifEmpty { null }

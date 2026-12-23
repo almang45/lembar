@@ -37,10 +37,14 @@ import javax.inject.Inject
 private const val MAX_COVER_BYTES = 32L * 1024 * 1024
 
 sealed interface EpubReadResult {
-    /** [cover] is the encoded image as stored in the EPUB, null when it has none or it is damaged. */
+    /**
+     * [cover] is the encoded image as stored in the EPUB, null when it has none or it is damaged. With [coverFailed]
+     * it is null because it could not be read, which another try may solve.
+     */
     class Success(
         val metadata: EpubMetadata,
         val cover: ByteArray?,
+        val coverFailed: Boolean = false,
     ) : EpubReadResult
 
     /** The SAF grant is gone: a problem of the whole source, not of this file. */
@@ -95,8 +99,25 @@ class EpubMetadataReader
             }
         }
 
-        private suspend fun Publication.toResult(asset: Asset): EpubReadResult =
-            EpubReadResult.Success(metadata.toEpubMetadata(), coverBytes(asset))
+        private suspend fun Publication.toResult(asset: Asset): EpubReadResult {
+            val epubMetadata = metadata.toEpubMetadata()
+            return try {
+                EpubReadResult.Success(epubMetadata, coverBytes(asset))
+            } catch (e: IOException) {
+                withoutCover(epubMetadata, e)
+            } catch (e: OutOfMemoryError) {
+                // Loading one oversized image; its memory is free again here.
+                withoutCover(epubMetadata, e)
+            }
+        }
+
+        private fun withoutCover(
+            metadata: EpubMetadata,
+            error: Throwable,
+        ): EpubReadResult {
+            Timber.w("cannot read cover: %s", error.javaClass.simpleName)
+            return EpubReadResult.Success(metadata, cover = null, coverFailed = true)
+        }
 
         /** Not Readium's `cover()`: that decodes at full size, some 150 MB for a 5000x7500 cover. */
         private suspend fun Publication.coverBytes(asset: Asset): ByteArray? {

@@ -45,8 +45,10 @@ import org.robolectric.annotation.GraphicsMode
 import timber.log.Timber
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.random.Random
 
 private const val AUTHORITY = "org.example.tree"
 
@@ -179,7 +181,13 @@ class LibraryScannerTest {
         title: String = "Title $id",
         extra: String = "",
         cover: ByteArray? = png(),
-    ) = epub("""<dc:identifier id="uid">$id</dc:identifier><dc:title>$title</dc:title>$extra""", 1, cover)
+        coverFirst: Boolean = false,
+    ) = epub(
+        """<dc:identifier id="uid">$id</dc:identifier><dc:title>$title</dc:title>$extra""",
+        1,
+        cover,
+        coverFirst = coverFirst,
+    )
 
     private fun comic(info: String?) =
         ByteArrayOutputStream()
@@ -322,14 +330,53 @@ class LibraryScannerTest {
     }
 
     @Test
-    fun `book whose thumbnail cannot be written is tried again`() {
+    fun `book whose thumbnail cannot be written appears at once and gets its cover later`() {
         write("a.epub", novel("a"))
         val thumbnails = File(app.filesDir, "thumbs").apply { writeText("in the way of the folder") }
-        assertEquals(ScanReport(failed = 1), scan())
+        assertEquals(ScanReport(stored = 1), scan())
+        val id = book("epub:a").id
+        assertNull(book("epub:a").coverPath)
 
         assertTrue(thumbnails.delete())
         assertEquals(ScanReport(stored = 1), scan())
         assertNotNull(book("epub:a").coverPath)
+        assertEquals(id, book("epub:a").id)
+        assertEquals(ScanReport(), scan())
+    }
+
+    @Test
+    fun `cover that cannot be read keeps the old one and is tried again`() {
+        write("a.epub", novel("a"))
+        scan()
+        val first = checkNotNull(book("epub:a").coverPath)
+
+        // Readium loads a file under 5 MiB whole. In a larger one, going back to the first entry opens it a third time.
+        val large = png(size = 20) + Random(1).nextBytes(6 * 1024 * 1024)
+        write("a.epub", novel("a", title = "Longer title", cover = large, coverFirst = true))
+        provider.opened.clear()
+        provider.onOpen = { if (provider.opened.size == 3) throw FileNotFoundException("offline") }
+        assertEquals(ScanReport(stored = 1), scan())
+        assertEquals(3, provider.opened.size)
+        assertEquals("Longer title" to first, book("epub:a").run { title to coverPath })
+        assertTrue(File(first).isFile)
+
+        provider.onOpen = {}
+        assertEquals(ScanReport(stored = 1), scan())
+        assertNotEquals(first, book("epub:a").coverPath)
+        assertEquals(ScanReport(), scan())
+    }
+
+    @Test
+    fun `cover that exhausts the memory is tried again, a damaged one is not`() {
+        write("a.epub", novel("a", cover = "not an image".toByteArray()))
+        onLog = { if (it.startsWith("undecodable cover")) throw OutOfMemoryError() }
+        assertEquals(ScanReport(stored = 1), scan())
+        assertEquals(listOf("Title a"), books().map { it.title })
+
+        onLog = {}
+        assertEquals(ScanReport(stored = 1), scan())
+        assertNull(book("epub:a").coverPath)
+        assertEquals(ScanReport(), scan())
     }
 
     @Test

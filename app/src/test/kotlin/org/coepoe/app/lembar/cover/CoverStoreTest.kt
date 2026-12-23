@@ -20,6 +20,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.util.zip.CRC32
 
 private const val IDENTITY = "source-a:dir/book.epub"
 
@@ -85,6 +87,32 @@ class CoverStoreTest {
         val damaged = image.copyOfRange(0, image.size - 12) + chunk + image.copyOfRange(image.size - 12, image.size)
 
         assertEquals(20 to 3, decodeThumbnail(damaged)?.run { width to height })
+    }
+
+    @Test
+    fun `deeply chained EXIF directories do not cost the cover`() {
+        val image = png(size = 20)
+        val directories = 100_000
+        // Each directory: one entry with an unknown tag, then the offset of the next directory.
+        val exif =
+            ByteBuffer
+                .allocate(8 + directories * 18)
+                .put("MM".toByteArray())
+                .putShort(42)
+                .putInt(8)
+        repeat(directories) { exif.putShort(1).put(ByteArray(12)).putInt(exif.position() + 4) }
+        val typeAndData = "eXIf".toByteArray() + exif.array()
+        val checksum = CRC32().apply { update(typeAndData) }.value.toInt()
+        val chunk =
+            ByteBuffer
+                .allocate(typeAndData.size + 8)
+                .putInt(exif.capacity())
+                .put(typeAndData)
+                .putInt(checksum)
+                .array()
+        val chained = image.copyOfRange(0, image.size - 12) + chunk + image.copyOfRange(image.size - 12, image.size)
+
+        assertEquals(20 to 3, decodeThumbnail(chained)?.run { width to height })
     }
 
     /** Puts a minimal EXIF segment, holding the orientation only, behind the JPEG start marker. */
