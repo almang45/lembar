@@ -74,13 +74,12 @@ class ReaderViewModelTest {
     private fun viewModel(
         books: BookDao = db.bookDao(),
         locations: BookLocationDao = db.bookLocationDao(),
-    ) =
-        ReaderViewModel(
-            SavedStateHandle(mapOf("id" to "b1", "title" to "Judul")),
-            books,
-            locations,
-            EpubOpener(app),
-        )
+    ) = ReaderViewModel(
+        SavedStateHandle(mapOf("id" to "b1", "title" to "Judul")),
+        books,
+        locations,
+        EpubOpener(app),
+    )
 
     private suspend fun ReaderViewModel.opened() = withTimeout(TIMEOUT_MS) { state.first { it != ReaderState.Opening } }
 
