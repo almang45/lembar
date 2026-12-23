@@ -48,18 +48,33 @@ class CoverStore
         ): String? {
             if (image == null) return null
             return withContext(serial) {
-                // The identity may hold a path: hashed, it is a safe file name and stays out of the logs.
-                val name = UUID.nameUUIDFromBytes(identity.toByteArray()).toString()
+                val name = nameOf(identity)
                 try {
                     val thumbnail = decodeThumbnail(image)
                     if (thumbnail == null) Timber.w("undecodable cover for %s", name)
                     thumbnail?.let { write(it, name).path }
                 } catch (e: IOException) {
-                    Timber.w(e, "cannot store cover %s", name)
+                    // Class name only: the message holds the file's path.
+                    Timber.w("cannot store cover %s: %s", name, e.javaClass.simpleName)
                     null
                 }
             }
         }
+
+        /** Removes the thumbnail of a book that is gone or lost its cover. */
+        suspend fun delete(identity: String) {
+            withContext(serial) {
+                val name = nameOf(identity)
+                try {
+                    Files.deleteIfExists(File(directory, "$name.webp").toPath())
+                } catch (e: IOException) {
+                    Timber.w("cannot delete cover %s: %s", name, e.javaClass.simpleName)
+                }
+            }
+        }
+
+        // The identity may hold a path: hashed, it is a safe file name and stays out of the logs.
+        private fun nameOf(identity: String) = UUID.nameUUIDFromBytes(identity.toByteArray()).toString()
 
         /** Written aside and renamed, so a reader never sees half a file and a failure keeps the previous cover. */
         private fun write(

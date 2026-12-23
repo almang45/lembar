@@ -1,6 +1,7 @@
 package org.coepoe.app.lembar.data
 
 import androidx.room3.Dao
+import androidx.room3.Delete
 import androidx.room3.Insert
 import androidx.room3.Query
 import androidx.room3.Transaction
@@ -34,6 +35,12 @@ interface SourceDao {
     suspend fun setState(
         id: String,
         state: SourceState,
+    )
+
+    @Query("UPDATE source SET lastScanAt = :time WHERE id = :id")
+    suspend fun setLastScanAt(
+        id: String,
+        time: Long,
     )
 
     /**
@@ -126,12 +133,25 @@ interface BookDao {
         )
         return existing.id
     }
+
+    /** Clears the cover of a book that no file belongs to any more; returns the number of books changed. */
+    @Query(
+        "UPDATE book SET coverPath = NULL " +
+            "WHERE id = :id AND NOT EXISTS (SELECT 1 FROM book_location WHERE bookId = :id)",
+    )
+    suspend fun clearCoverIfUnlocated(id: String): Int
 }
 
 @Dao
 interface BookLocationDao {
     @Query("SELECT * FROM book_location WHERE sourceId = :sourceId")
     suspend fun forSource(sourceId: String): List<BookLocationEntity>
+
+    @Query("SELECT * FROM book_location WHERE sourceId = :sourceId AND uri = :uri LIMIT 1")
+    suspend fun forUri(
+        sourceId: String,
+        uri: String,
+    ): BookLocationEntity?
 
     @Query("SELECT id FROM book_location WHERE sourceId = :sourceId AND uri = :uri LIMIT 1")
     suspend fun findId(
@@ -146,4 +166,7 @@ interface BookLocationDao {
     @Transaction
     suspend fun upsertByUri(location: BookLocationEntity) =
         upsert(location.copy(id = findId(location.sourceId, location.uri) ?: location.id))
+
+    @Delete
+    suspend fun delete(locations: List<BookLocationEntity>)
 }

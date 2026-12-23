@@ -94,6 +94,19 @@ class CoverStoreTest {
         assertTrue(!temporary.exists())
     }
 
+    @Test
+    fun `delete removes the cover of that book only`() {
+        save(jpeg(20, 30))
+        val other = save(jpeg(20, 30), identity = "epub:other")
+
+        runBlocking {
+            store.delete(IDENTITY)
+            store.delete(IDENTITY)
+        }
+
+        assertEquals(listOf(other), directory.listFiles()?.map { it.path })
+    }
+
     private fun save(
         image: ByteArray?,
         identity: String = IDENTITY,

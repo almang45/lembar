@@ -1,9 +1,13 @@
 package org.coepoe.app.lembar.ui.sources
 
+import android.Manifest
 import android.content.ActivityNotFoundException
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -49,6 +53,7 @@ fun SourcesScreen(
     viewModel: SourcesViewModel = hiltViewModel(),
 ) {
     val sources by viewModel.sources.collectAsStateWithLifecycle()
+    val scanning by viewModel.scanning.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
@@ -82,7 +87,11 @@ fun SourcesScreen(
     SourcesContent(
         sources = sources,
         snackbar = snackbar,
-        onBack = onBack,
+        topBar = {
+            SourcesTopBar(onBack) {
+                if (!sources.isNullOrEmpty()) ScanButton(scanning, onScan = { viewModel.scan() })
+            }
+        },
         onPickFolder = ::pickFolder,
         onRemove = { viewModel.remove(it) },
     )
@@ -90,24 +99,51 @@ fun SourcesScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun SourcesTopBar(
+    onBack: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    TopAppBar(
+        title = { Text(stringResource(R.string.sources_title)) },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
+            }
+        },
+        actions = actions,
+    )
+}
+
+@Composable
+private fun ScanButton(
+    scanning: Boolean,
+    onScan: () -> Unit,
+) {
+    // Denied, a scan only runs without its progress notification.
+    val notificationPermission = rememberLauncherForActivityResult(RequestPermission()) {}
+    TextButton(
+        onClick = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            onScan()
+        },
+        enabled = !scanning,
+    ) {
+        Text(stringResource(if (scanning) R.string.scan_running else R.string.scan_now))
+    }
+}
+
+@Composable
 private fun SourcesContent(
     sources: List<SourceEntity>?,
     snackbar: SnackbarHostState,
-    onBack: () -> Unit,
+    topBar: @Composable () -> Unit,
     onPickFolder: (SourceEntity?) -> Unit,
     onRemove: (SourceEntity) -> Unit,
 ) {
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.sources_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
-                    }
-                },
-            )
-        },
+        topBar = topBar,
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = padding) {

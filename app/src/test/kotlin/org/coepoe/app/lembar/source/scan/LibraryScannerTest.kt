@@ -1,0 +1,378 @@
+package org.coepoe.app.lembar.source.scan
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Intent
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import androidx.room3.Room
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.coepoe.app.lembar.cover.CoverStore
+import org.coepoe.app.lembar.data.BookEntity
+import org.coepoe.app.lembar.data.BookFormat
+import org.coepoe.app.lembar.data.BookStatus
+import org.coepoe.app.lembar.data.LembarDatabase
+import org.coepoe.app.lembar.data.SourceKind
+import org.coepoe.app.lembar.data.SourceState
+import org.coepoe.app.lembar.epub.EpubMetadataReader
+import org.coepoe.app.lembar.epub.epub
+import org.coepoe.app.lembar.epub.png
+import org.coepoe.app.lembar.source.LocalFolders
+import org.coepoe.app.lembar.source.comic.ComicInfoReader
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.GraphicsMode
+import timber.log.Timber
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+private const val AUTHORITY = "org.example.tree"
+
+/** A DocumentsProvider over a real folder; document ids are paths relative to it. */
+class FakeTree : ContentProvider() {
+    lateinit var root: File
+    val opened = mutableListOf<String>()
+    val unlistable = mutableSetOf<String>()
+    var onOpen: () -> Unit = {}
+
+    override fun query(
+        uri: Uri,
+        projection: Array<String>?,
+        selection: String?,
+        selectionArgs: Array<String>?,
+        sortOrder: String?,
+    ): Cursor? {
+        val id = DocumentsContract.getDocumentId(uri)
+        val file = File(root, id)
+        check(id !in unlistable) { "cannot list $uri" }
+        if (!file.exists()) return null
+        val rows = if (uri.lastPathSegment == "children") file.listFiles().orEmpty().toList() else listOf(file)
+        return MatrixCursor(projection).apply {
+            rows.sorted().forEach { row ->
+                val values =
+                    mapOf(
+                        Document.COLUMN_DOCUMENT_ID to row.relativeTo(root).path,
+                        Document.COLUMN_DISPLAY_NAME to row.name,
+                        Document.COLUMN_MIME_TYPE to if (row.isDirectory) Document.MIME_TYPE_DIR else "x/y",
+                        Document.COLUMN_SIZE to row.length(),
+                        Document.COLUMN_LAST_MODIFIED to row.lastModified(),
+                    )
+                addRow(columnNames.map(values::get))
+            }
+        }
+    }
+
+    override fun openFile(
+        uri: Uri,
+        mode: String,
+    ): ParcelFileDescriptor {
+        val id = DocumentsContract.getDocumentId(uri)
+        opened += id
+        onOpen()
+        return ParcelFileDescriptor.open(File(root, id), ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    override fun onCreate() = true
+
+    override fun getType(uri: Uri): String? = null
+
+    override fun insert(
+        uri: Uri,
+        values: ContentValues?,
+    ): Uri? = null
+
+    override fun delete(
+        uri: Uri,
+        selection: String?,
+        selectionArgs: Array<String>?,
+    ) = 0
+
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<String>?,
+    ) = 0
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class LibraryScannerTest {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
+    private val app = RuntimeEnvironment.getApplication()
+    private val provider = Robolectric.setupContentProvider(FakeTree::class.java, AUTHORITY)
+    private val tree = DocumentsContract.buildTreeDocumentUri(AUTHORITY, "Books")
+    private val db =
+        Room
+            .inMemoryDatabaseBuilder<LembarDatabase>(app)
+            .setDriver(AndroidSQLiteDriver())
+            .build()
+    private val scanner =
+        LibraryScanner(db, LocalFolders(app), EpubMetadataReader(app), ComicInfoReader(app), CoverStore(app))
+    private val logs = mutableListOf<String>()
+    private lateinit var sourceId: String
+
+    @Before
+    fun setUp() {
+        provider.root = temporary.root
+        temporary.newFolder("Books")
+        app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        sourceId = runBlocking { db.sourceDao().findOrCreate(SourceKind.LOCAL_TREE, "Books", tree.toString()) }
+        Timber.plant(
+            object : Timber.Tree() {
+                override fun log(
+                    priority: Int,
+                    tag: String?,
+                    message: String,
+                    t: Throwable?,
+                ) {
+                    logs += message
+                }
+            },
+        )
+    }
+
+    @After
+    fun tearDown() {
+        Timber.uprootAll()
+        db.close()
+    }
+
+    private fun write(
+        path: String,
+        bytes: ByteArray,
+    ) = File(temporary.root, "Books/$path").run {
+        checkNotNull(parentFile).mkdirs()
+        writeBytes(bytes)
+    }
+
+    private fun novel(
+        id: String,
+        title: String = "Title $id",
+        extra: String = "",
+        cover: ByteArray? = png(),
+    ) = epub("""<dc:identifier id="uid">$id</dc:identifier><dc:title>$title</dc:title>$extra""", 1, cover)
+
+    private fun comic(info: String?) =
+        ByteArrayOutputStream()
+            .also { out ->
+                ZipOutputStream(out).use { zip ->
+                    zip.putNextEntry(ZipEntry("001.png"))
+                    info?.let {
+                        zip.putNextEntry(ZipEntry("ComicInfo.xml"))
+                        zip.write(it.toByteArray())
+                    }
+                }
+            }.toByteArray()
+
+    private fun scan(staleOnly: Boolean = false) = runBlocking { scanner.scan(staleOnly) }
+
+    private fun books() = runBlocking { db.bookDao().observeAll().first() }
+
+    private fun book(identity: String): BookEntity =
+        checkNotNull(runBlocking { db.bookDao().findByIdentity(identity) }) { "no $identity" }
+
+    private fun locations() = runBlocking { db.bookLocationDao().forSource(sourceId) }
+
+    private fun source() = runBlocking { checkNotNull(db.sourceDao().get(sourceId)) }
+
+    private fun revoke() =
+        app.contentResolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+    @Test
+    fun `rescan reads only changed files and keeps book ids`() {
+        write("same.epub", novel("same"))
+        write("sub/changing.epub", novel("changing"))
+        write("gone.epub", novel("gone"))
+        assertEquals(ScanReport(stored = 3), scan())
+        val id = book("epub:changing").id
+        runBlocking { db.bookDao().update(book("epub:changing").copy(status = BookStatus.READING)) }
+
+        write("sub/changing.epub", novel("changing", title = "A new title"))
+        write("new.epub", novel("new"))
+        File(temporary.root, "Books/gone.epub").delete()
+        provider.opened.clear()
+
+        assertEquals(ScanReport(stored = 2, missing = 1), scan())
+        assertEquals(setOf("Books/new.epub", "Books/sub/changing.epub"), provider.opened.toSet())
+        val changed = book("epub:changing")
+        assertEquals(Triple(id, "A new title", BookStatus.READING), changed.run { Triple(this.id, title, status) })
+        // The book of a missing file stays, without a location.
+        assertEquals(4, books().size)
+        assertFalse(book("epub:gone").id in locations().map { it.bookId })
+
+        assertEquals(ScanReport(), scan())
+    }
+
+    @Test
+    fun `novel metadata is mapped to the columns`() {
+        val series =
+            """<meta property="belongs-to-collection" id="c">Saga</meta>
+            <meta refines="#c" property="group-position">2</meta>"""
+        write("a.epub", novel("a", extra = "<dc:creator>A</dc:creator><dc:creator>B</dc:creator>$series"))
+        write("No title.epub", novel("b", title = ""))
+        scan()
+
+        val book = book("epub:a")
+        assertEquals("A, B" to 2.0, book.authors to book.seriesIndex)
+        assertNotNull(book.seriesId)
+        assertTrue(File(checkNotNull(book.coverPath)).isFile)
+        assertEquals("No title" to null, book("epub:b").run { title to authors })
+    }
+
+    @Test
+    fun `comics use ComicInfo, then folder and file name`() {
+        write("Saga/Ch 1.cbz", comic("<ComicInfo><Title>One</Title><Writer>W</Writer></ComicInfo>"))
+        write("Saga/Ch 2.cbz", comic(null))
+        write("Ch 3.cbr", ByteArray(3))
+        write(".stversions/old.cbz", comic(null))
+        write("notes.txt", ByteArray(3))
+        assertEquals(ScanReport(stored = 3), scan())
+
+        val (one, two) = listOf(1, 2).map { book("$sourceId:Saga/Ch $it.cbz") }
+        assertEquals("One" to "W", one.title to one.authors)
+        assertEquals("Ch 2", two.title)
+        assertNotNull(one.seriesId)
+        assertEquals(one.seriesId, two.seriesId)
+        val three = book("$sourceId:Ch 3.cbr")
+        assertEquals(Triple("Ch 3", null, BookFormat.CBR), three.run { Triple(title, seriesId, format) })
+    }
+
+    @Test
+    fun `damaged files do not stop the scan and are tried again`() {
+        write("a broken.epub", "not a zip".toByteArray())
+        write("b broken.cbz", "not a zip".toByteArray())
+        write("c.epub", novel("c"))
+
+        assertEquals(ScanReport(stored = 1, failed = 2), scan())
+        assertEquals(SourceState.OK, source().state)
+        assertEquals(ScanReport(failed = 2), scan())
+
+        write("a broken.epub", novel("a"))
+        assertEquals(ScanReport(stored = 1, failed = 1), scan())
+    }
+
+    @Test
+    fun `failures are logged without uri, path or file name`() {
+        write("secret.epub", "not a zip".toByteArray())
+        write("secret.cbz", comic("<ComicInfo><Title>secret</Oops>"))
+        write("folder secret/x.epub", novel("x"))
+        provider.unlistable += "Books/folder secret"
+        scan()
+
+        assertTrue(logs.toString(), logs.size >= 4)
+        assertEquals(emptyList<String>(), logs.filter { "secret" in it || "content:" in it || "Books" in it })
+    }
+
+    @Test
+    fun `revoked grant marks the source, which is then skipped`() {
+        write("a.epub", novel("a"))
+        scan()
+        revoke()
+
+        assertEquals(ScanReport(), scan())
+        assertEquals(SourceState.ERROR, source().state)
+        assertEquals(1, locations().size)
+
+        app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        write("b.epub", novel("b"))
+        assertEquals(ScanReport(), scan())
+        assertEquals(1, books().size)
+    }
+
+    @Test
+    fun `grant lost while scanning stops at that file`() {
+        write("a.epub", novel("a"))
+        write("b.epub", novel("b"))
+        provider.onOpen = {
+            revoke()
+            throw SecurityException("revoked")
+        }
+        scan()
+
+        assertEquals(SourceState.ERROR, source().state)
+        assertEquals(setOf("Books/a.epub"), provider.opened.toSet())
+        assertNull(source().lastScanAt)
+    }
+
+    @Test
+    fun `unlistable subfolder does not count its files as missing`() {
+        write("sub/a.epub", novel("a"))
+        write("b.epub", novel("b"))
+        scan()
+        provider.unlistable += "Books/sub"
+        File(temporary.root, "Books/b.epub").delete()
+
+        assertEquals(ScanReport(), scan())
+        assertEquals(2, locations().size)
+    }
+
+    @Test
+    fun `locked metadata survives a rescan`() {
+        write("a.epub", novel("a"))
+        scan()
+        val edited = book("epub:a").copy(title = "Mine", authors = "Me", metadataLocked = true)
+        runBlocking { db.bookDao().update(edited) }
+
+        val extra = """<dc:creator>X</dc:creator><meta property="belongs-to-collection">Saga</meta>"""
+        write("a.epub", novel("a", title = "Theirs", extra = extra))
+        assertEquals(ScanReport(stored = 1), scan())
+
+        assertEquals(edited, book("epub:a"))
+    }
+
+    @Test
+    fun `cover stays when the new file has none and goes with a changed identity`() {
+        write("a.epub", novel("a"))
+        write("copy.epub", novel("a"))
+        scan()
+        val cover = File(checkNotNull(book("epub:a").coverPath))
+
+        write("a.epub", novel("a", title = "Longer title", cover = null))
+        scan()
+        assertEquals(cover.path, book("epub:a").coverPath)
+
+        // The copy still belongs to the old book.
+        write("a.epub", novel("another"))
+        scan()
+        assertTrue(cover.isFile)
+
+        write("copy.epub", novel("another"))
+        scan()
+        assertFalse(cover.exists())
+        assertNull(book("epub:a").coverPath)
+        assertNotNull(book("epub:another").coverPath)
+    }
+
+    @Test
+    fun `stale only skips a source scanned just now`() {
+        assertEquals(ScanReport(), scan(staleOnly = true))
+        write("a.epub", novel("a"))
+        assertEquals(ScanReport(), scan(staleOnly = true))
+
+        runBlocking { db.sourceDao().setLastScanAt(sourceId, System.currentTimeMillis() - 16 * 60 * 1000) }
+        assertEquals(ScanReport(stored = 1), scan(staleOnly = true))
+    }
+}
