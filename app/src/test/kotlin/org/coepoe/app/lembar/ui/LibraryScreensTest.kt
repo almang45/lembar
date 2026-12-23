@@ -1,14 +1,20 @@
 package org.coepoe.app.lembar.ui
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextRange
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ActivityScenario
@@ -109,5 +115,27 @@ class LibraryScreensTest {
 
         val book = withDatabase { db -> db.bookDao().get("Alpha") }
         assertEquals("Gamma" to true, book?.run { title to metadataLocked })
+    }
+
+    @Test
+    fun `typing into a value over the limit changes neither text nor cursor`() {
+        val authors = "a".repeat(600) + " end"
+        withDatabase { db ->
+            db.bookDao().insert(
+                BookEntity("b1", "epub:1", BookType.NOVEL, BookFormat.EPUB, "Alpha", authors = authors, addedAt = 1),
+            )
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Alpha")
+            click("Edit")
+
+            awaitText("Number in series")
+            compose.onNodeWithText("Authors").performTextInputSelection(TextRange(10))
+            compose.onNodeWithText("Authors").performTextInput("x")
+            compose
+                .onNodeWithText("Authors")
+                .assertTextContains(authors)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(10)))
+        }
     }
 }

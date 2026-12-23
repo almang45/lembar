@@ -4,7 +4,9 @@ import android.net.Uri
 import androidx.core.net.toUri
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.coepoe.app.lembar.cover.CoverStore
 import org.coepoe.app.lembar.data.BookEntity
@@ -27,8 +29,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -102,6 +107,28 @@ class BookEditorTest {
         save(edit.copy(cover = image(png(size = 20))))
         assertTrue(File(checkNotNull(stored().book.coverPath)).isFile)
         assertFalse(first.exists())
+    }
+
+    @Test
+    fun `newer save wins over a slow older one`() {
+        val uri = "content://images/1".toUri()
+        val olderStarted = CountDownLatch(1)
+        val newerDone = CountDownLatch(1)
+        shadowOf(app.contentResolver).registerInputStreamSupplier(uri) {
+            olderStarted.countDown()
+            // Runs out when the newer save waits its turn; without the lock that one finishes first and is overwritten.
+            newerDone.await(1, TimeUnit.SECONDS)
+            ByteArrayInputStream(png())
+        }
+
+        runBlocking {
+            launch(Dispatchers.IO) { editor.save("b1", edit.copy(title = "Lama", cover = uri)) }
+            assertTrue(olderStarted.await(10, TimeUnit.SECONDS))
+            editor.save("b1", edit)
+            newerDone.countDown()
+        }
+
+        assertEquals("Baru", stored().book.title)
     }
 
     @Test

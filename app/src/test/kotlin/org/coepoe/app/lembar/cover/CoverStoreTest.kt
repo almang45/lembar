@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import kotlinx.coroutines.runBlocking
+import org.coepoe.app.lembar.epub.png
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -74,6 +75,16 @@ class CoverStoreTest {
         assertEquals(480 to 960, thumbnail.width to thumbnail.height)
         assertTrue(Color.red(thumbnail.getPixel(240, 100)) > 200)
         assertTrue(Color.blue(thumbnail.getPixel(240, 860)) > 200)
+    }
+
+    @Test
+    fun `damaged EXIF length does not cost the cover`() {
+        val image = png(size = 20)
+        // An eXIf chunk that claims 2 GB, in front of the closing IEND chunk of 12 bytes.
+        val chunk = byteArrayOf(0x7F, -1, -1, -1) + "eXIf".toByteArray()
+        val damaged = image.copyOfRange(0, image.size - 12) + chunk + image.copyOfRange(image.size - 12, image.size)
+
+        assertEquals(20 to 3, decodeThumbnail(damaged)?.run { width to height })
     }
 
     /** Puts a minimal EXIF segment, holding the orientation only, behind the JPEG start marker. */

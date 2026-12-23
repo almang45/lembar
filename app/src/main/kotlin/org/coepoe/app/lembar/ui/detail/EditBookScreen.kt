@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -98,7 +99,10 @@ fun EditBookScreen(
                     contentDescription = stringResource(R.string.cover_of, it.book.title),
                     modifier = Modifier.width(128.dp),
                 )
-                OutlinedButton(onClick = pickCover) { Text(stringResource(R.string.edit_pick_cover)) }
+                // A cover picked during a save would be dropped when that save fails.
+                OutlinedButton(onClick = pickCover, enabled = saveState == SaveState.EDITING) {
+                    Text(stringResource(R.string.edit_pick_cover))
+                }
                 Fields(it, enabled = saveState == SaveState.EDITING) { edit ->
                     viewModel.save(edit.copy(cover = cover?.toUri()))
                 }
@@ -150,6 +154,7 @@ private fun Fields(
     }
 }
 
+/** [value] is only the start; from then on the field holds the text itself, together with the cursor. */
 @Composable
 private fun Field(
     label: Int,
@@ -158,10 +163,16 @@ private fun Field(
     keyboard: KeyboardType = KeyboardType.Text,
     onChange: (String) -> Unit,
 ) {
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(value)) }
     OutlinedTextField(
-        value = value,
-        // A longer value from a file stays whole.
-        onValueChange = { onChange(it.take(maxOf(MAX_FIELD_LENGTH, value.length))) },
+        value = field,
+        onValueChange = {
+            // Refused whole, cursor included: a longer value from a file keeps its end, and Backspace its place.
+            if (it.text.length <= maxOf(MAX_FIELD_LENGTH, field.text.length)) {
+                field = it
+                onChange(it.text)
+            }
+        },
         modifier = Modifier.fillMaxWidth(),
         label = { Text(stringResource(label)) },
         isError = isError,
