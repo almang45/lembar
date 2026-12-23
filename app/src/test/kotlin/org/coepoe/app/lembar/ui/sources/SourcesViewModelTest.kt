@@ -9,6 +9,8 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import androidx.room3.Room
+import androidx.room3.executeSQL
+import androidx.room3.useWriterConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -192,6 +194,50 @@ class SourcesViewModelTest {
 
             assertEquals(listOf("Komik"), sources().map { it.name })
             assertEquals(listOf(komik), grants())
+        }
+
+    private suspend fun failOn(operation: String) =
+        db.useWriterConnection {
+            it.executeSQL(
+                "CREATE TRIGGER fail BEFORE $operation ON source BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+            )
+        }
+
+    @Test
+    fun failedAddShowsAnErrorAndGivesTheGrantBack() =
+        runTest {
+            failOn("INSERT")
+
+            viewModel.onFolderPicked(novel, null).join()
+
+            assertEquals(R.string.sources_error_generic, viewModel.message.value)
+            assertEquals(emptyList<SourceEntity>(), sources())
+            assertEquals(emptyList<Uri>(), grants())
+        }
+
+    @Test
+    fun failedAddKeepsAGrantThatWasAlreadyThere() =
+        runTest {
+            resolver.takePersistableUriPermission(novel, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            failOn("INSERT")
+
+            viewModel.onFolderPicked(novel, null).join()
+
+            assertEquals(R.string.sources_error_generic, viewModel.message.value)
+            assertEquals(listOf(novel), grants())
+        }
+
+    @Test
+    fun failedRemoveKeepsTheSourceAndItsGrant() =
+        runTest {
+            viewModel.onFolderPicked(novel, null).join()
+            failOn("DELETE")
+
+            viewModel.remove(sources().single()).join()
+
+            assertEquals(R.string.sources_error_generic, viewModel.message.value)
+            assertEquals(listOf(SourceState.OK), states())
+            assertEquals(listOf(novel), grants())
         }
 
     @Test

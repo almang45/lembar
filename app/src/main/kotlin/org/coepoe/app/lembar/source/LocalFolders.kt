@@ -30,9 +30,12 @@ class LocalFolders
             }
 
         fun releasePermission(tree: Uri) {
-            // Releasing a grant the user already revoked throws.
-            if (hasPermission(tree)) {
+            if (!hasPermission(tree)) return
+            try {
                 resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (e: SecurityException) {
+                // Revoked between the check and the call: nothing left to release.
+                Timber.w("cannot release folder grant: %s", e.javaClass.simpleName)
             }
         }
 
@@ -40,7 +43,7 @@ class LocalFolders
         suspend fun findName(tree: Uri): String? =
             withContext(Dispatchers.IO) { if (hasPermission(tree)) queryName(tree) else null }
 
-        private fun hasPermission(tree: Uri): Boolean =
+        fun hasPermission(tree: Uri): Boolean =
             resolver.persistedUriPermissions.any { it.isReadPermission && it.uri == tree }
 
         private fun queryName(tree: Uri): String? =

@@ -30,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -130,6 +132,7 @@ private fun SourceRow(
     onGrantAgain: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val removeDescription = stringResource(R.string.sources_remove_named, source.name)
     ListItem(
         headlineContent = { Text(source.name) },
         supportingContent = {
@@ -142,6 +145,10 @@ private fun SourceRow(
                 }
             }
         },
-        trailingContent = { TextButton(onClick = onRemove) { Text(stringResource(R.string.sources_remove)) } },
+        trailingContent = {
+            TextButton(onClick = onRemove, modifier = Modifier.semantics { contentDescription = removeDescription }) {
+                Text(stringResource(R.string.sources_remove))
+            }
+        },
     )
 }

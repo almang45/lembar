@@ -6,6 +6,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,7 @@ import org.coepoe.app.lembar.data.SourceEntity
 import org.coepoe.app.lembar.data.SourceKind
 import org.coepoe.app.lembar.data.SourceState
 import org.coepoe.app.lembar.source.LocalFolders
+import timber.log.Timber
 import javax.inject.Inject
 
 private const val STOP_TIMEOUT_MS = 5_000L
@@ -74,6 +76,7 @@ class SourcesViewModel
             tree: Uri,
             expectedUri: String?,
         ) = launchLocked {
+            val alreadyGranted = folders.hasPermission(tree)
             when {
                 // Another folder is another source: its id comes from the address.
                 expectedUri != null && expectedUri != tree.toString() -> {
@@ -87,11 +90,16 @@ class SourcesViewModel
                 else -> {
                     val name = folders.findName(tree)
                     val id =
-                        sourceDao.findOrCreate(
-                            kind = SourceKind.LOCAL_TREE,
-                            name = name?.ifBlank { null } ?: tree.lastPathSegment.orEmpty(),
-                            uriOrUrl = tree.toString(),
-                        )
+                        runCatching {
+                            sourceDao.findOrCreate(
+                                kind = SourceKind.LOCAL_TREE,
+                                name = name?.ifBlank { null } ?: tree.lastPathSegment.orEmpty(),
+                                uriOrUrl = tree.toString(),
+                            )
+                        }.onFailure {
+                            // An older grant belongs to a source that still needs it; after a cancel the row may exist.
+                            if (!alreadyGranted && it !is CancellationException) folders.releasePermission(tree)
+                        }.getOrThrow()
                     sourceDao.setState(id, if (name != null) SourceState.OK else SourceState.ERROR)
                     // Scan hook: issue #10 enqueues ScanWorker for this id here.
                 }
@@ -105,5 +113,18 @@ class SourcesViewModel
                 folders.releasePermission(source.uriOrUrl.toUri())
             }
 
-        private fun launchLocked(block: suspend () -> Unit) = viewModelScope.launch { mutex.withLock { block() } }
+        // Whatever Room or a document provider throws must not crash the app.
+        @Suppress("TooGenericExceptionCaught")
+        private fun launchLocked(block: suspend () -> Unit) =
+            viewModelScope.launch {
+                try {
+                    mutex.withLock { block() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Class name only: the message may hold a folder URI.
+                    Timber.w("source operation failed: %s", e.javaClass.simpleName)
+                    showMessage(R.string.sources_error_generic)
+                }
+            }
     }
