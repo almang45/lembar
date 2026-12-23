@@ -189,6 +189,11 @@ class LibraryScannerTest {
         coverFirst = coverFirst,
     )
 
+    /**
+     * Readium loads a file under 5 MiB whole. In a larger one, going back to the first entry opens it a third time.
+     */
+    private fun largeCover() = png(size = 20) + Random(1).nextBytes(6 * 1024 * 1024)
+
     private fun comic(info: String?) =
         ByteArrayOutputStream()
             .also { out ->
@@ -350,8 +355,7 @@ class LibraryScannerTest {
         scan()
         val first = checkNotNull(book("epub:a").coverPath)
 
-        // Readium loads a file under 5 MiB whole. In a larger one, going back to the first entry opens it a third time.
-        val large = png(size = 20) + Random(1).nextBytes(6 * 1024 * 1024)
+        val large = largeCover()
         write("a.epub", novel("a", title = "Longer title", cover = large, coverFirst = true))
         provider.opened.clear()
         provider.onOpen = { if (provider.opened.size == 3) throw FileNotFoundException("offline") }
@@ -415,6 +419,24 @@ class LibraryScannerTest {
         assertEquals(SourceState.ERROR, source().state)
         assertEquals(setOf("Books/a.epub"), provider.opened.toSet())
         assertNull(source().lastScanAt)
+    }
+
+    @Test
+    fun `grant lost while reading the cover of the only file marks the source and keeps the book`() {
+        write("a.epub", novel("a", cover = largeCover(), coverFirst = true))
+        provider.onOpen = {
+            if (provider.opened.size == 3) {
+                revoke()
+                throw FileNotFoundException("revoked")
+            }
+        }
+        scan()
+
+        assertEquals(3, provider.opened.size)
+        assertEquals(SourceState.ERROR, source().state)
+        assertNull(source().lastScanAt)
+        assertEquals(listOf("Title a"), books().map { it.title })
+        assertEquals(1, locations().size)
     }
 
     @Test
