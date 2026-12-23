@@ -41,7 +41,7 @@ fun readComicMetadata(
     folderName: String?,
     comicInfo: InputStream?,
 ): ComicMetadata {
-    val fields = comicInfo?.let { parseFields(it.readCapped(), fileName) }.orEmpty()
+    val fields = comicInfo?.let { parseFields(it.readCapped()) }.orEmpty()
 
     fun text(name: String) = fields[name]?.trim()?.ifEmpty { null }
 
@@ -72,10 +72,7 @@ private fun parseIndex(value: String?): Double? =
         ?.takeIf { it.isFinite() && it >= 0 }
 
 /** Text of every direct child of the root element, by element name. */
-private fun parseFields(
-    xml: ByteArray,
-    fileName: String,
-): Map<String, String> {
+private fun parseFields(xml: ByteArray): Map<String, String> {
     val fields = mutableMapOf<String, String>()
     try {
         // Factory defaults leave DOCTYPE processing off, so no entity is declared, expanded or fetched (no XXE).
@@ -97,10 +94,11 @@ private fun parseFields(
             }
         }
     } catch (e: XmlPullParserException) {
-        Timber.w(e, "Malformed ComicInfo.xml in %s", fileName)
+        // Class names only here: file names and book texts stay out of the logs.
+        Timber.w("malformed ComicInfo.xml: %s", e.javaClass.simpleName)
     } catch (e: IOException) {
         // The bytes are already in memory, so this is a truncated document, not an I/O failure.
-        Timber.w(e, "Truncated ComicInfo.xml in %s", fileName)
+        Timber.w("truncated ComicInfo.xml: %s", e.javaClass.simpleName)
     }
     return fields
 }

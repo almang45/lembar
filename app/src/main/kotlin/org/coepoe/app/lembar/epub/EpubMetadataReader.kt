@@ -1,32 +1,30 @@
 package org.coepoe.app.lembar.epub
 
-import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.coepoe.app.lembar.source.BoundedZipOpener
+import org.coepoe.app.lembar.source.UncachedContent
+import org.coepoe.app.lembar.source.classNames
+import org.coepoe.app.lembar.source.readAtMost
 import org.readium.r2.shared.publication.Metadata
 import org.readium.r2.shared.publication.Publication
-import org.readium.r2.shared.util.AbsoluteUrl
-import org.readium.r2.shared.util.DebugError
 import org.readium.r2.shared.util.Error
 import org.readium.r2.shared.util.Try
 import org.readium.r2.shared.util.asset.Asset
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.asset.ContainerAsset
+import org.readium.r2.shared.util.asset.DefaultFormatSniffer
+import org.readium.r2.shared.util.asset.DefaultResourceFactory
 import org.readium.r2.shared.util.content.ContentResolverError
-import org.readium.r2.shared.util.content.ContentResource
-import org.readium.r2.shared.util.data.ReadError
-import org.readium.r2.shared.util.flatMap
 import org.readium.r2.shared.util.getOrElse
 import org.readium.r2.shared.util.http.HttpClient
 import org.readium.r2.shared.util.http.HttpError
 import org.readium.r2.shared.util.http.HttpRequest
 import org.readium.r2.shared.util.http.HttpStreamResponse
 import org.readium.r2.shared.util.http.HttpTry
-import org.readium.r2.shared.util.resource.Resource
-import org.readium.r2.shared.util.toDebugDescription
 import org.readium.r2.shared.util.use
 import org.readium.r2.streamer.PublicationOpener
 import org.readium.r2.streamer.parser.epub.EpubParser
@@ -47,7 +45,7 @@ sealed interface EpubReadResult {
     /** The SAF grant is gone: a problem of the whole source, not of this file. */
     data object AccessLost : EpubReadResult
 
-    /** Missing, unreadable or not an EPUB. */
+    /** Missing, unreadable or not an EPUB. [reason] holds class names only: messages may quote a URI. */
     data class Failed(
         val reason: String,
     ) : EpubReadResult
@@ -59,7 +57,12 @@ class EpubMetadataReader
         @ApplicationContext context: Context,
     ) {
         private val resolver = context.contentResolver
-        private val retriever = AssetRetriever(resolver, OfflineHttpClient)
+        private val retriever =
+            AssetRetriever(
+                DefaultResourceFactory(resolver, OfflineHttpClient),
+                BoundedZipOpener,
+                DefaultFormatSniffer(),
+            )
         private val opener = PublicationOpener(EpubParser(OfflineHttpClient))
 
         suspend fun read(uri: Uri): EpubReadResult =
@@ -69,28 +72,25 @@ class EpubMetadataReader
                     readNow(uri)
                 } catch (e: SecurityException) {
                     // Readium lets everything the provider throws while opening the stream escape.
-                    Timber.w(e, "SAF grant lost for %s", uri)
+                    Timber.w("SAF grant lost: %s", e.javaClass.simpleName)
                     EpubReadResult.AccessLost
                 } catch (e: IOException) {
-                    Timber.w(e, "cannot read %s", uri)
-                    EpubReadResult.Failed(e.toString())
+                    failed(e.javaClass.simpleName)
                 } catch (e: IllegalArgumentException) {
                     // DocumentsProvider's answer for a child that was deleted or renamed after the tree was listed.
-                    Timber.w(e, "cannot read %s", uri)
-                    EpubReadResult.Failed(e.toString())
+                    failed(e.javaClass.simpleName)
                 } catch (e: StackOverflowError) {
                     // Readium recurses forever on a manifest fallback cycle; the trace is thousands of equal frames.
-                    Timber.w("cyclic EPUB structure in %s", uri)
-                    EpubReadResult.Failed(e.toString())
+                    failed(e.javaClass.simpleName)
                 }
             }
 
         private suspend fun readNow(uri: Uri): EpubReadResult {
-            val asset = retriever.retrieve(UncachedContent(uri, resolver)).getOrElse { return failure(uri, it) }
+            val asset = retriever.retrieve(UncachedContent(uri, resolver)).getOrElse { return failure(it) }
             // Closing the asset also closes the publication's container.
             return asset.use {
                 val opened = opener.open(it, allowUserInteraction = false)
-                opened.fold({ book -> book.toResult(asset) }, { error -> failure(uri, error) })
+                opened.fold({ book -> book.toResult(asset) }, { error -> failure(error) })
             }
         }
 
@@ -102,33 +102,20 @@ class EpubMetadataReader
             // From the archive, not the publication: a cover marked as obfuscated would be inflated whole there.
             val archive = (asset as? ContainerAsset)?.container
             val resource = linkWithRel("cover")?.let { archive?.get(it.url()) } ?: return null
-            return resource.use { it.readCover() }.getOrElse {
-                Timber.w("unreadable cover in book %s: %s", metadata.identifier, it.toDebugDescription())
+            return resource.use { it.readAtMost(MAX_COVER_BYTES) }.getOrElse {
+                Timber.w("unreadable cover: %s", it.classNames())
                 null
             }
         }
 
-        private suspend fun Resource.readCover(): Try<ByteArray, ReadError> =
-            length().flatMap { declared ->
-                // The declared size may lie (zip bomb): ask for one byte more than allowed and see if it comes.
-                val limit = minOf(declared, MAX_COVER_BYTES)
-                read(0..limit).flatMap { bytes ->
-                    if (bytes.size <= limit) {
-                        Try.success(bytes)
-                    } else {
-                        Try.failure(ReadError.UnsupportedOperation(DebugError("more than $limit bytes")))
-                    }
-                }
-            }
-
-        private fun failure(
-            uri: Uri,
-            error: Error,
-        ): EpubReadResult {
-            val reason = error.toDebugDescription()
-            Timber.w("cannot read %s: %s", uri, reason)
+        private fun failure(error: Error): EpubReadResult {
             val forbidden = generateSequence(error) { it.cause }.any { it is ContentResolverError.Forbidden }
-            return if (forbidden) EpubReadResult.AccessLost else EpubReadResult.Failed(reason)
+            return if (forbidden) EpubReadResult.AccessLost else failed(error.classNames())
+        }
+
+        private fun failed(reason: String): EpubReadResult {
+            Timber.w("cannot read EPUB: %s", reason)
+            return EpubReadResult.Failed(reason)
         }
     }
 
@@ -142,17 +129,6 @@ private fun Metadata.toEpubMetadata() =
     )
 
 private fun String?.trimToNull(): String? = this?.trim()?.ifEmpty { null }
-
-/**
- * Hides the content:// address from Readium, which otherwise serves a range of a ZIP entry declared under 5 MiB by
- * inflating all of it, and fails when the range ends past the entry.
- */
-private class UncachedContent(
-    uri: Uri,
-    resolver: ContentResolver,
-) : Resource by ContentResource(uri, resolver) {
-    override val sourceUrl: AbsoluteUrl? = null
-}
 
 /** An EPUB may point at remote resources; scanning a book must never touch the network. */
 private object OfflineHttpClient : HttpClient {
