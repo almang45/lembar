@@ -2,6 +2,7 @@ package org.coepoe.app.lembar.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -109,5 +110,23 @@ class LibraryScreensTest {
 
         val book = withDatabase { db -> db.bookDao().get("Alpha") }
         assertEquals("Gamma" to true, book?.run { title to metadataLocked })
+    }
+
+    @Test
+    fun `typing into a value over the limit does not cut its end`() {
+        val authors = "a".repeat(600) + " end"
+        withDatabase { db ->
+            db.bookDao().insert(
+                BookEntity("b1", "epub:1", BookType.NOVEL, BookFormat.EPUB, "Alpha", authors = authors, addedAt = 1),
+            )
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Alpha")
+            click("Edit")
+
+            awaitText("Number in series")
+            compose.onNodeWithText("Authors").performTextInput("x")
+            compose.onNodeWithText("Authors").assertTextContains(authors)
+        }
     }
 }

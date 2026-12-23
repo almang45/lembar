@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.room3.withWriteTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.coepoe.app.lembar.cover.CoverStore
 import org.coepoe.app.lembar.data.LembarDatabase
@@ -12,6 +14,7 @@ import org.coepoe.app.lembar.source.comic.readCapped
 import timber.log.Timber
 import java.io.IOException
 import javax.inject.Inject
+import javax.inject.Singleton
 
 // Bounds what a picked file can make the app load into memory.
 private const val MAX_COVER_BYTES = 32 * 1024 * 1024
@@ -28,6 +31,7 @@ data class BookEdit(
 /** The picked cover cannot be read or is not an image. */
 class UnusableCoverException : IOException()
 
+@Singleton
 class BookEditor
     @Inject
     constructor(
@@ -37,12 +41,20 @@ class BookEditor
     ) {
         private val resolver = context.contentResolver
 
+        // A save outlives its screen; without this, a slow one could overwrite a newer one.
+        private val mutex = Mutex()
+
         /**
          * Stores [edit] and locks the book's metadata, so that no rescan overwrites it.
          *
          * @throws UnusableCoverException before anything is stored
          */
         suspend fun save(
+            bookId: String,
+            edit: BookEdit,
+        ) = mutex.withLock { store(bookId, edit) }
+
+        private suspend fun store(
             bookId: String,
             edit: BookEdit,
         ) {

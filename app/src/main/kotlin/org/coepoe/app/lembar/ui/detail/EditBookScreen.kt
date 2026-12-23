@@ -98,7 +98,10 @@ fun EditBookScreen(
                     contentDescription = stringResource(R.string.cover_of, it.book.title),
                     modifier = Modifier.width(128.dp),
                 )
-                OutlinedButton(onClick = pickCover) { Text(stringResource(R.string.edit_pick_cover)) }
+                // A cover picked during a save would be dropped when that save fails.
+                OutlinedButton(onClick = pickCover, enabled = saveState == SaveState.EDITING) {
+                    Text(stringResource(R.string.edit_pick_cover))
+                }
                 Fields(it, enabled = saveState == SaveState.EDITING) { edit ->
                     viewModel.save(edit.copy(cover = cover?.toUri()))
                 }
@@ -160,8 +163,8 @@ private fun Field(
 ) {
     OutlinedTextField(
         value = value,
-        // A longer value from a file stays whole.
-        onValueChange = { onChange(it.take(maxOf(MAX_FIELD_LENGTH, value.length))) },
+        // Refused, not cut: a longer value from a file must keep its end.
+        onValueChange = { if (it.length <= maxOf(MAX_FIELD_LENGTH, value.length)) onChange(it) },
         modifier = Modifier.fillMaxWidth(),
         label = { Text(stringResource(label)) },
         isError = isError,
