@@ -29,6 +29,13 @@ interface SourceDao {
     @Update
     suspend fun update(source: SourceEntity)
 
+    /** Leaves the other columns alone, so it cannot undo what a running scan writes. */
+    @Query("UPDATE source SET state = :state WHERE id = :id")
+    suspend fun setState(
+        id: String,
+        state: SourceState,
+    )
+
     /**
      * Returns the id of the source at this address, adding it when needed. The id is derived from the
      * address, so removing and re-adding a folder keeps the `<sourceId>:<path>` book identities valid.

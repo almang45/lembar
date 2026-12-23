@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lembar</string>
+    <string name="back">Kembali</string>
+    <string name="sources_title">Sumber</string>
+    <string name="sources_empty">Belum ada folder. Tambahkan folder tempat buku disimpan.</string>
+    <string name="sources_add">Tambah folder</string>
+    <string name="sources_remove">Hapus</string>
+    <string name="sources_remove_named">Hapus %1$s</string>
+    <string name="sources_grant_again">Beri izin ulang</string>
+    <string name="sources_status_ok">Izin aktif</string>
+    <string name="sources_status_error">Folder tidak bisa dibuka: izin dicabut atau folder hilang. Buku dan progres tetap tersimpan.</string>
+    <string name="sources_error_generic">Terjadi kesalahan. Coba lagi.</string>
+    <string name="sources_error_grant">Izin folder gagal disimpan. Coba lagi.</string>
+    <string name="sources_error_other_folder">Itu folder lain. Pilih folder yang sama, atau tambahkan sebagai sumber baru.</string>
+    <string name="sources_error_no_picker">Perangkat ini tidak punya pemilih folder.</string>
 </resources>

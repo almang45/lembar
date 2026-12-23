@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lembar</string>
+    <string name="back">Back</string>
+    <string name="sources_title">Sources</string>
+    <string name="sources_empty">No folders yet. Add the folder that holds your books.</string>
+    <string name="sources_add">Add folder</string>
+    <string name="sources_remove">Remove</string>
+    <string name="sources_remove_named">Remove %1$s</string>
+    <string name="sources_grant_again">Grant access again</string>
+    <string name="sources_status_ok">Access granted</string>
+    <string name="sources_status_error">Cannot open this folder: access was revoked or the folder is gone. Your books and progress are kept.</string>
+    <string name="sources_error_generic">Something went wrong. Try again.</string>
+    <string name="sources_error_grant">Could not keep access to that folder. Try again.</string>
+    <string name="sources_error_other_folder">That is a different folder. Pick the same one, or add it as a new source.</string>
+    <string name="sources_error_no_picker">This device has no folder picker.</string>
 </resources>
