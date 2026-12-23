@@ -1,5 +1,6 @@
 package org.coepoe.app.lembar.epub
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -7,11 +8,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.readium.r2.shared.publication.Metadata
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.DebugError
 import org.readium.r2.shared.util.Error
 import org.readium.r2.shared.util.Try
+import org.readium.r2.shared.util.asset.Asset
 import org.readium.r2.shared.util.asset.AssetRetriever
+import org.readium.r2.shared.util.asset.ContainerAsset
 import org.readium.r2.shared.util.content.ContentResolverError
+import org.readium.r2.shared.util.content.ContentResource
 import org.readium.r2.shared.util.data.ReadError
 import org.readium.r2.shared.util.flatMap
 import org.readium.r2.shared.util.getOrElse
@@ -21,7 +26,6 @@ import org.readium.r2.shared.util.http.HttpRequest
 import org.readium.r2.shared.util.http.HttpStreamResponse
 import org.readium.r2.shared.util.http.HttpTry
 import org.readium.r2.shared.util.resource.Resource
-import org.readium.r2.shared.util.toAbsoluteUrl
 import org.readium.r2.shared.util.toDebugDescription
 import org.readium.r2.shared.util.use
 import org.readium.r2.streamer.PublicationOpener
@@ -54,7 +58,8 @@ class EpubMetadataReader
     constructor(
         @ApplicationContext context: Context,
     ) {
-        private val retriever = AssetRetriever(context.contentResolver, OfflineHttpClient)
+        private val resolver = context.contentResolver
+        private val retriever = AssetRetriever(resolver, OfflineHttpClient)
         private val opener = PublicationOpener(EpubParser(OfflineHttpClient))
 
         suspend fun read(uri: Uri): EpubReadResult =
@@ -81,21 +86,22 @@ class EpubMetadataReader
             }
 
         private suspend fun readNow(uri: Uri): EpubReadResult {
-            val url = requireNotNull(uri.toAbsoluteUrl()) { "Not an absolute URI: $uri" }
-            val asset = retriever.retrieve(url).getOrElse { return failure(uri, it) }
+            val asset = retriever.retrieve(UncachedContent(uri, resolver)).getOrElse { return failure(uri, it) }
             // Closing the asset also closes the publication's container.
             return asset.use {
                 val opened = opener.open(it, allowUserInteraction = false)
-                opened.fold({ book -> book.toResult() }, { error -> failure(uri, error) })
+                opened.fold({ book -> book.toResult(asset) }, { error -> failure(uri, error) })
             }
         }
 
-        private suspend fun Publication.toResult(): EpubReadResult =
-            EpubReadResult.Success(metadata.toEpubMetadata(), coverBytes())
+        private suspend fun Publication.toResult(asset: Asset): EpubReadResult =
+            EpubReadResult.Success(metadata.toEpubMetadata(), coverBytes(asset))
 
         /** Not Readium's `cover()`: that decodes at full size, some 150 MB for a 5000x7500 cover. */
-        private suspend fun Publication.coverBytes(): ByteArray? {
-            val resource = linkWithRel("cover")?.let(::get) ?: return null
+        private suspend fun Publication.coverBytes(asset: Asset): ByteArray? {
+            // From the archive, not the publication: a cover marked as obfuscated would be inflated whole there.
+            val archive = (asset as? ContainerAsset)?.container
+            val resource = linkWithRel("cover")?.let { archive?.get(it.url()) } ?: return null
             return resource.use { it.readCover() }.getOrElse {
                 Timber.w("unreadable cover in book %s: %s", metadata.identifier, it.toDebugDescription())
                 null
@@ -103,11 +109,15 @@ class EpubMetadataReader
         }
 
         private suspend fun Resource.readCover(): Try<ByteArray, ReadError> =
-            length().flatMap { length ->
-                if (length <= MAX_COVER_BYTES) {
-                    read()
-                } else {
-                    Try.failure(ReadError.UnsupportedOperation(DebugError("$length bytes is too large")))
+            length().flatMap { declared ->
+                // The declared size may lie (zip bomb): ask for one byte more than allowed and see if it comes.
+                val limit = minOf(declared, MAX_COVER_BYTES)
+                read(0..limit).flatMap { bytes ->
+                    if (bytes.size <= limit) {
+                        Try.success(bytes)
+                    } else {
+                        Try.failure(ReadError.UnsupportedOperation(DebugError("more than $limit bytes")))
+                    }
                 }
             }
 
@@ -132,6 +142,17 @@ private fun Metadata.toEpubMetadata() =
     )
 
 private fun String?.trimToNull(): String? = this?.trim()?.ifEmpty { null }
+
+/**
+ * Hides the content:// address from Readium, which otherwise serves a range of a ZIP entry declared under 5 MiB by
+ * inflating all of it, and fails when the range ends past the entry.
+ */
+private class UncachedContent(
+    uri: Uri,
+    resolver: ContentResolver,
+) : Resource by ContentResource(uri, resolver) {
+    override val sourceUrl: AbsoluteUrl? = null
+}
 
 /** An EPUB may point at remote resources; scanning a book must never touch the network. */
 private object OfflineHttpClient : HttpClient {

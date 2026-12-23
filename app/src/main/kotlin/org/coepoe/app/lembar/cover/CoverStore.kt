@@ -104,5 +104,5 @@ internal fun decodeThumbnail(
     options.inSampleSize = (1 / scale).toInt().takeHighestOneBit()
     return BitmapFactory
         .decodeByteArray(image, 0, image.size, options)
-        ?.scale(width, height)
+        ?.let { decoded -> decoded.scale(width, height).also { if (it !== decoded) decoded.recycle() } }
 }

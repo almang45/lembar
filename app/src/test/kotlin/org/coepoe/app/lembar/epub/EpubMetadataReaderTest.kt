@@ -1,7 +1,11 @@
 package org.coepoe.app.lembar.epub
 
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.runBlocking
 import org.coepoe.app.lembar.book.localBookIdentity
 import org.junit.Assert.assertArrayEquals
@@ -13,6 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -20,6 +25,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -95,6 +102,12 @@ class EpubMetadataReaderTest {
     }
 
     @Test
+    fun `cover that inflates past its declared size is skipped`() {
+        val bomb = understateCoverSize(epub(METADATA, 1, ByteArray(32 * 1024 * 1024 + 1)))
+        assertNull(readBytes(bomb).cover)
+    }
+
+    @Test
     fun `corrupt file fails`() {
         val file = folder.newFile("broken.epub").apply { writeText("not a zip") }
         assertTrue(read(Uri.fromFile(file)) is EpubReadResult.Failed)
@@ -143,9 +156,62 @@ class EpubMetadataReaderTest {
     ): EpubReadResult.Success {
         val metadata =
             """<dc:identifier id="uid">$identifier</dc:identifier><dc:title>$title</dc:title>$details$extraMetadata"""
-        val file = File(folder.root, "book.epub").apply { writeBytes(epub(metadata, chapters, cover)) }
-        return read(Uri.fromFile(file)) as EpubReadResult.Success
+        return readBytes(epub(metadata, chapters, cover))
     }
+
+    /** Through a content provider, as in the app: Readium reads content:// and file:// differently. */
+    private fun readBytes(epub: ByteArray): EpubReadResult.Success {
+        File(folder.root, "book.epub").writeBytes(epub)
+        Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = folder.root
+        return read(Uri.parse("content://org.example.files/book.epub")) as EpubReadResult.Success
+    }
+}
+
+private class FolderProvider : ContentProvider() {
+    lateinit var root: File
+
+    override fun openFile(
+        uri: Uri,
+        mode: String,
+    ): ParcelFileDescriptor =
+        ParcelFileDescriptor.open(File(root, checkNotNull(uri.lastPathSegment)), ParcelFileDescriptor.MODE_READ_ONLY)
+
+    override fun onCreate() = true
+
+    override fun getType(uri: Uri): String? = null
+
+    override fun query(
+        uri: Uri,
+        projection: Array<String>?,
+        selection: String?,
+        selectionArgs: Array<String>?,
+        sortOrder: String?,
+    ): Cursor? = null
+
+    override fun insert(
+        uri: Uri,
+        values: ContentValues?,
+    ): Uri? = null
+
+    override fun delete(
+        uri: Uri,
+        selection: String?,
+        selectionArgs: Array<String>?,
+    ) = 0
+
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<String>?,
+    ) = 0
+}
+
+/** Rewrites the uncompressed size of the last entry, the cover, in the ZIP central directory. */
+private fun understateCoverSize(epub: ByteArray): ByteArray {
+    val header = String(epub, Charsets.ISO_8859_1).lastIndexOf("PK\u0001\u0002")
+    ByteBuffer.wrap(epub).order(ByteOrder.LITTLE_ENDIAN).putInt(header + 24, 1000)
+    return epub
 }
 
 private const val METADATA = """<dc:identifier id="uid">$UUID</dc:identifier><dc:title>$TITLE</dc:title>"""
