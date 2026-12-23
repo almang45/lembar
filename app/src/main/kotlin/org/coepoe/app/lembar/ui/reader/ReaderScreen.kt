@@ -5,8 +5,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,7 +70,12 @@ fun ReaderScreen(
                         initialLocator = locator,
                         onLocatorChanged = viewModel::onLocatorChanged,
                         onCenterTap = { chromeWanted = !chromeWanted },
-                        modifier = Modifier.fillMaxSize(),
+                        onAccessLost = viewModel::onAccessLost,
+                        // Readium itself only keeps clear of a cutout at the top and bottom.
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
                     )
                 }
             }

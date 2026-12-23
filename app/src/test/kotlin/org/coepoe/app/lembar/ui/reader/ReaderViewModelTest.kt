@@ -5,13 +5,16 @@ import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.room3.Room
+import androidx.sqlite.SQLiteException
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.coepoe.app.lembar.data.BookDao
 import org.coepoe.app.lembar.data.BookEntity
 import org.coepoe.app.lembar.data.BookFormat
+import org.coepoe.app.lembar.data.BookLocationDao
 import org.coepoe.app.lembar.data.BookLocationEntity
 import org.coepoe.app.lembar.data.BookType
 import org.coepoe.app.lembar.data.LembarDatabase
@@ -68,11 +71,14 @@ class ReaderViewModelTest {
         uris.forEach { db.bookLocationDao().upsert(BookLocationEntity(it, "b1", "s1", it)) }
     }
 
-    private fun viewModel() =
+    private fun viewModel(
+        books: BookDao = db.bookDao(),
+        locations: BookLocationDao = db.bookLocationDao(),
+    ) =
         ReaderViewModel(
             SavedStateHandle(mapOf("id" to "b1", "title" to "Judul")),
-            db.bookDao(),
-            db.bookLocationDao(),
+            books,
+            locations,
             EpubOpener(app),
         )
 
@@ -120,6 +126,27 @@ class ReaderViewModelTest {
             insertBook("$FILES/book.epub")
 
             assertEquals(ReaderState.Failed, viewModel().opened())
+        }
+
+    @Test
+    fun `database failures do not crash`() =
+        runBlocking {
+            File(folder.root, "book.epub").writeBytes(epub(METADATA, chapters = 1, cover = null))
+            insertBook("$FILES/book.epub")
+            val books =
+                object : BookDao by db.bookDao() {
+                    override suspend fun setLastOpenedAt(
+                        id: String,
+                        time: Long,
+                    ) = throw SQLiteException("disk full")
+                }
+            val locations =
+                object : BookLocationDao by db.bookLocationDao() {
+                    override suspend fun urisOf(bookId: String) = throw SQLiteException("disk full")
+                }
+
+            assertTrue(viewModel(books = books).opened() is ReaderState.Ready)
+            assertEquals(ReaderState.Failed, viewModel(locations = locations).opened())
         }
 
     private companion object {
