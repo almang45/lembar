@@ -94,11 +94,10 @@ class LibraryScanner
             var failed = 0
             diff.changed.forEachIndexed { index, file ->
                 onProgress(index, diff.changed.size)
-                if (!tryStore(source, file)) {
-                    failed++
-                    // Without this check a lost folder would fail every remaining file one by one.
-                    if (folders.findName(source.uriOrUrl.toUri()) == null) return null
-                }
+                val outcome = tryStore(source, file)
+                if (outcome == StoreOutcome.FAILED) failed++
+                // Without this check a lost folder would fail every remaining file one by one.
+                if (outcome != StoreOutcome.STORED && folders.findName(source.uriOrUrl.toUri()) == null) return null
             }
             // An incomplete listing proves no file missing, and leaves the source due for another scan.
             val missing = if (listing.complete) diff.missing else emptyList()
@@ -116,20 +115,20 @@ class LibraryScanner
         private suspend fun tryStore(
             source: SourceEntity,
             file: ScannedFile,
-        ): Boolean =
+        ): StoreOutcome =
             try {
                 val scanned = if (file.format == BookFormat.EPUB) readEpub(source, file) else readComic(source, file)
                 store(source, file, scanned)
-                true
+                if (scanned.coverFailed) StoreOutcome.STORED_COVER_UNREAD else StoreOutcome.STORED
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 logFailure(file, e)
-                false
+                StoreOutcome.FAILED
             } catch (e: OutOfMemoryError) {
                 // Parsing one oversized file; its memory is free again here.
                 logFailure(file, e)
-                false
+                StoreOutcome.FAILED
             }
 
         private fun logFailure(
@@ -237,6 +236,8 @@ class LibraryScanner
             return ScannedBook(book, metadata.series, cover = null)
         }
     }
+
+private enum class StoreOutcome { STORED, STORED_COVER_UNREAD, FAILED }
 
 /** [series] is a name: its row is made only when the book is stored. */
 private class ScannedBook(
