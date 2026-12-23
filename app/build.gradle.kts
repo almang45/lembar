@@ -142,6 +142,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.readium.shared)
     implementation(libs.readium.streamer)
+    implementation(libs.coil.compose)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     testImplementation(libs.junit)
