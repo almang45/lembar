@@ -180,18 +180,21 @@ class EpubMetadataReaderTest {
     }
 }
 
-/** Serves the files in [root]; [opened] lets a test see whether they were closed. */
+/** Serves the files in [root], or throws [failure]; [opened] lets a test see whether they were closed. */
 internal class FolderProvider : ContentProvider() {
     lateinit var root: File
     val opened = CopyOnWriteArrayList<ParcelFileDescriptor>()
+    var failure: Exception? = null
 
     override fun openFile(
         uri: Uri,
         mode: String,
-    ): ParcelFileDescriptor =
-        ParcelFileDescriptor
+    ): ParcelFileDescriptor {
+        failure?.let { throw it }
+        return ParcelFileDescriptor
             .open(File(root, checkNotNull(uri.lastPathSegment)), ParcelFileDescriptor.MODE_READ_ONLY)
             .also(opened::add)
+    }
 
     override fun onCreate() = true
 

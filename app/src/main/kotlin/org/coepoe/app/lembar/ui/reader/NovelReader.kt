@@ -1,8 +1,5 @@
 package org.coepoe.app.lembar.ui.reader
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -10,7 +7,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commitNow
@@ -31,7 +27,6 @@ import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.content.ContentResolverError
 import org.readium.r2.shared.util.data.ReadError
-import org.readium.r2.shared.util.toUri
 import timber.log.Timber
 
 /**
@@ -52,7 +47,6 @@ fun NovelReader(
     val currentOnLocatorChanged by rememberUpdatedState(onLocatorChanged)
     val currentOnCenterTap by rememberUpdatedState(onCenterTap)
     val currentOnAccessLost by rememberUpdatedState(onAccessLost)
-    val context = LocalContext.current
 
     key(publication) {
         // Effects run in composition order: the factory is there before AndroidFragment needs it.
@@ -60,7 +54,7 @@ fun NovelReader(
             fragments.fragmentFactory =
                 EpubNavigatorFactory(publication).createFragmentFactory(
                     initialLocator = initialLocator,
-                    listener = NavigatorListener(context, onAccessLost = { currentOnAccessLost() }),
+                    listener = NavigatorListener(onAccessLost = { currentOnAccessLost() }),
                 )
             onDispose { fragments.fragmentFactory = EpubNavigatorFragment.createDummyFactory() }
         }
@@ -86,7 +80,6 @@ fun NovelReader(
 
 @OptIn(ExperimentalReadiumApi::class)
 internal class NavigatorListener(
-    private val context: Context,
     private val onAccessLost: () -> Unit,
 ) : EpubNavigatorFragment.Listener {
     /** Called on a thread of the web view. */
@@ -95,18 +88,13 @@ internal class NavigatorListener(
         error: ReadError,
     ) {
         Timber.w("cannot load a part of the book: %s", error.classNames())
-        // Not every Access error: a remote image also fails with one, as books stay offline.
-        if (error is ReadError.Access && error.cause is ContentResolverError) onAccessLost()
+        // Not every Access error: an IO error may pass, and a remote image fails with one, as books stay offline.
+        val cause = (error as? ReadError.Access)?.cause
+        if (cause is ContentResolverError.Forbidden || cause is ContentResolverError.FileNotFound) onAccessLost()
     }
 
     override fun onExternalLinkActivated(url: AbsoluteUrl) {
-        // The book is untrusted: a file: link would crash, and other schemes start arbitrary apps.
-        if (!url.isHttp) return
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-        } catch (e: ActivityNotFoundException) {
-            Timber.w("no app for a link: %s", e.javaClass.simpleName)
-        }
+        // Not opened: Readium also calls this without a tap, so a book could open the browser and leak the IP address.
     }
 }
 

@@ -21,6 +21,7 @@ import org.readium.r2.shared.util.getOrElse
 import org.readium.r2.shared.util.resource.Resource
 import org.readium.r2.shared.util.zip.ZipArchiveOpener
 import timber.log.Timber
+import java.io.FileNotFoundException
 import java.io.IOException
 
 // Some 10,000 chapters. Parsed, a file of many tiny elements takes far more memory than its size.
@@ -44,6 +45,11 @@ internal class UncachedContent private constructor(
     override suspend fun read(range: LongRange?): Try<ByteArray, ReadError> =
         try {
             content.read(range)
+        } catch (e: FileNotFoundException) {
+            Try.failure(ReadError.Access(ContentResolverError.FileNotFound(e)))
+        } catch (e: IllegalArgumentException) {
+            // DocumentsProvider's answer for a document that was deleted or renamed.
+            Try.failure(ReadError.Access(ContentResolverError.FileNotFound(e)))
         } catch (e: IOException) {
             Try.failure(ReadError.Access(ContentResolverError.IO(e)))
         } catch (e: SecurityException) {
