@@ -25,8 +25,10 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.io.InputStream
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -107,6 +109,20 @@ class BookEditorTest {
         listOf(image("text".toByteArray()), File(temporary.root, "missing").toUri()).forEach {
             assertThrows(UnusableCoverException::class.java) { save(edit.copy(cover = it)) }
         }
+
+        assertEquals(book, stored().book)
+    }
+
+    @Test
+    fun `cover too large for the memory is unusable`() {
+        val uri = "content://images/1".toUri()
+        val stream =
+            object : InputStream() {
+                override fun read(): Int = throw OutOfMemoryError()
+            }
+        shadowOf(app.contentResolver).registerInputStream(uri, stream)
+
+        assertThrows(UnusableCoverException::class.java) { save(edit.copy(cover = uri)) }
 
         assertEquals(book, stored().book)
     }

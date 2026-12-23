@@ -2,7 +2,6 @@ package org.coepoe.app.lembar.ui
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -14,7 +13,6 @@ import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ActivityScenario
 import androidx.work.testing.WorkManagerTestInitHelper
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.coepoe.app.lembar.LembarApp
 import org.coepoe.app.lembar.MainActivity
@@ -86,7 +84,7 @@ class LibraryScreensTest {
             }
         }
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.waitUntilAtLeastOneExists(hasContentDescription("Cover of Alpha"), TIMEOUT_MS)
+            awaitText("Alpha")
             click("Open library")
             awaitText("Beta")
             compose.onNodeWithText("Search title, author or series").performTextInput("alp")
@@ -109,7 +107,7 @@ class LibraryScreensTest {
             awaitText("Gamma")
         }
 
-        val book = withDatabase { db -> db.bookDao().observe("Alpha").first() }
+        val book = withDatabase { db -> db.bookDao().get("Alpha") }
         assertEquals("Gamma" to true, book?.run { title to metadataLocked })
     }
 }

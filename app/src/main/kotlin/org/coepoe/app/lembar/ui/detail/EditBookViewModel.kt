@@ -7,10 +7,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.coepoe.app.lembar.R
 import org.coepoe.app.lembar.book.BookEdit
 import org.coepoe.app.lembar.book.BookEditor
@@ -61,7 +63,8 @@ class EditBookViewModel
             viewModelScope.launch {
                 _saveState.value = SaveState.SAVING
                 try {
-                    editor.save(bookId, edit)
+                    // Leaving right after Save must not lose the edit.
+                    withContext(NonCancellable) { editor.save(bookId, edit) }
                     _saveState.value = SaveState.SAVED
                 } catch (e: CancellationException) {
                     throw e

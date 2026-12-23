@@ -108,7 +108,7 @@ class DaoTest {
             db.seriesDao().insert(SeriesEntity(id = it, name = it, type = BookType.NOVEL))
         }
         db.bookDao().insert(existing)
-        return db.bookDao().observe(db.bookDao().upsertByIdentity(scanned)).first()
+        return db.bookDao().get(db.bookDao().upsertByIdentity(scanned))
     }
 
     @Test
@@ -238,7 +238,7 @@ class DaoTest {
             db.sourceDao().delete("s1")
 
             assertEquals(emptyList<BookLocationEntity>(), db.bookLocationDao().forSource("s1"))
-            assertEquals(book, db.bookDao().observe("b1").first())
+            assertEquals(book, db.bookDao().get("b1"))
             assertEquals(1, progressCount())
         }
 

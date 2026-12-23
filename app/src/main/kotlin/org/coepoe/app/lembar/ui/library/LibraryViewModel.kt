@@ -15,6 +15,7 @@ import org.coepoe.app.lembar.data.BookStatus
 import org.coepoe.app.lembar.data.BookType
 import org.coepoe.app.lembar.data.LibraryDao
 import org.coepoe.app.lembar.data.LibrarySort
+import org.coepoe.app.lembar.data.inSeriesOrder
 import org.coepoe.app.lembar.data.searchPattern
 import org.coepoe.app.lembar.source.scan.ScanScheduler
 import org.coepoe.app.lembar.ui.common.stateWhileShown
@@ -62,7 +63,8 @@ class LibraryViewModel
                             format = filter.format,
                             pattern = searchPattern(filter.query),
                             sort = filter.sort,
-                        ).map { LibraryState(filter, it) }
+                        ).let { if (filter.sort == LibrarySort.SERIES) it.inSeriesOrder() else it }
+                        .map { LibraryState(filter, it) }
                 }.stateWhileShown(viewModelScope, null)
 
         val scanning: StateFlow<Boolean> = scans.scanning.stateWhileShown(viewModelScope, false)

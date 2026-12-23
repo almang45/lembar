@@ -3,7 +3,11 @@ package org.coepoe.app.lembar.data
 import androidx.room3.Dao
 import androidx.room3.Embedded
 import androidx.room3.Query
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import org.coepoe.app.lembar.source.comic.NaturalOrder
 
 private const val ITEM_COLUMNS =
     "SELECT book.id, book.title, book.authors, book.coverPath, book.seriesIndex, series.name AS seriesName " +
@@ -32,7 +36,8 @@ data class BookDetails(
 @Dao
 interface LibraryDao {
     /**
-     * A null filter matches every book; [pattern] comes from [searchPattern].
+     * A null filter matches every book; [pattern] comes from [searchPattern]. For [LibrarySort.SERIES] the caller
+     * adds [inSeriesOrder].
      *
      * shortcut: loads the whole list without paging or an index on the sort columns, which is fine for a few
      * thousand of these small rows; add room3-paging when a real library scrolls or filters slowly.
@@ -46,9 +51,6 @@ interface LibraryDao {
             "OR series.name LIKE :pattern ESCAPE '!') " +
             "ORDER BY CASE :sort WHEN 'RECENTLY_ADDED' THEN book.addedAt " +
             "WHEN 'RECENTLY_READ' THEN book.lastOpenedAt END DESC, " +
-            "CASE WHEN :sort = 'SERIES' THEN series.name IS NULL END, " +
-            "CASE WHEN :sort = 'SERIES' THEN series.name END COLLATE NOCASE, " +
-            "CASE WHEN :sort = 'SERIES' THEN book.seriesIndex END, " +
             "book.title COLLATE NOCASE",
     )
     fun observeBooks(
@@ -68,10 +70,8 @@ interface LibraryDao {
     @Query("$ITEM_COLUMNS ORDER BY book.addedAt DESC LIMIT :limit")
     fun observeRecentlyAdded(limit: Int): Flow<List<BookListItem>>
 
-    @Query(
-        ITEM_COLUMNS + "WHERE book.seriesId = :seriesId " +
-            "ORDER BY book.seriesIndex IS NULL, book.seriesIndex, book.title COLLATE NOCASE",
-    )
+    /** Unordered: the caller adds [inSeriesOrder]. */
+    @Query("$ITEM_COLUMNS WHERE book.seriesId = :seriesId")
     fun observeSeriesBooks(seriesId: String): Flow<List<BookListItem>>
 
     @Query(
@@ -80,6 +80,15 @@ interface LibraryDao {
     )
     fun observeDetails(id: String): Flow<BookDetails?>
 }
+
+private val SERIES_ORDER =
+    compareBy(nullsLast(String.CASE_INSENSITIVE_ORDER), BookListItem::seriesName)
+        .thenBy(nullsLast(), BookListItem::seriesIndex)
+        .thenBy(NaturalOrder, BookListItem::title)
+
+/** By series, number and title. Not in SQL, which would put an unnumbered "Chapter 10" before "Chapter 2". */
+fun Flow<List<BookListItem>>.inSeriesOrder(): Flow<List<BookListItem>> =
+    map { it.sortedWith(SERIES_ORDER) }.flowOn(Dispatchers.Default)
 
 /** The LIKE pattern for books containing [query]; SQLite rejects patterns past 50,000 bytes. */
 fun searchPattern(query: String): String =

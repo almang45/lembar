@@ -27,7 +27,8 @@ fun BookCard(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.opensBook(book, onOpen).padding(8.dp)) {
-        BookCover(book.coverPath, stringResource(R.string.cover_of, book.title), Modifier.fillMaxWidth())
+        // No description: the title is read right after it.
+        BookCover(book.coverPath, contentDescription = null, Modifier.fillMaxWidth())
         Text(
             text = book.title,
             modifier = Modifier.padding(top = 4.dp),
@@ -57,9 +58,7 @@ fun BookRow(
         modifier = modifier.opensBook(book, onOpen),
         supportingContent =
             book.subtitle()?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-        leadingContent = {
-            BookCover(book.coverPath, stringResource(R.string.cover_of, book.title), Modifier.width(48.dp))
-        },
+        leadingContent = { BookCover(book.coverPath, contentDescription = null, Modifier.width(48.dp)) },
     ) {
         Text(book.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }

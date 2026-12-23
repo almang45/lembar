@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.coepoe.app.lembar.data.BookDetails
 import org.coepoe.app.lembar.data.BookListItem
 import org.coepoe.app.lembar.data.LibraryDao
+import org.coepoe.app.lembar.data.inSeriesOrder
 import org.coepoe.app.lembar.ui.BookRoute
 import org.coepoe.app.lembar.ui.SeriesRoute
 import org.coepoe.app.lembar.ui.common.stateWhileShown
@@ -38,5 +39,5 @@ class SeriesViewModel
         val name: String = route.name
 
         val books: StateFlow<List<BookListItem>> =
-            library.observeSeriesBooks(route.id).stateWhileShown(viewModelScope, emptyList())
+            library.observeSeriesBooks(route.id).inSeriesOrder().stateWhileShown(viewModelScope, emptyList())
     }

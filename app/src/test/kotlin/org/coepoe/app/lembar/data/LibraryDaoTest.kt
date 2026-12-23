@@ -80,10 +80,6 @@ class LibraryDaoTest {
     fun `sorts put books without the value last`() {
         assertEquals(listOf("Alpha 100%", "beta", "Ch 10", "Ch 9", "snake_case"), books())
         assertEquals(
-            listOf("Ch 9", "Ch 10", "Alpha 100%", "beta", "snake_case"),
-            books(sort = LibrarySort.SERIES),
-        )
-        assertEquals(
             listOf("Ch 9", "beta", "Ch 10", "Alpha 100%", "snake_case"),
             books(sort = LibrarySort.RECENTLY_ADDED),
         )
@@ -94,11 +90,24 @@ class LibraryDaoTest {
     }
 
     @Test
-    fun `shelves and series`() =
+    fun `series order takes numbers first, then titles the way people read them`() =
+        runBlocking {
+            listOf("Ch 11", "Ch 2", "Ch 1").forEach { insert(it) { copy(seriesId = "s") } }
+            val chapters = listOf("Ch 9", "Ch 10", "Ch 1", "Ch 2", "Ch 11")
+
+            assertEquals(chapters, dao.observeSeriesBooks("s").inSeriesOrder().first().map { it.title })
+            val all = dao.observeBooks(null, null, null, searchPattern(""), LibrarySort.SERIES)
+            assertEquals(
+                chapters + listOf("Alpha 100%", "beta", "snake_case"),
+                all.inSeriesOrder().first().map { it.title },
+            )
+        }
+
+    @Test
+    fun `shelves and details`() =
         runBlocking {
             assertEquals(listOf("snake_case", "beta"), dao.observeContinueReading(20).first().map { it.title })
             assertEquals(listOf("Ch 9", "beta"), dao.observeRecentlyAdded(2).first().map { it.title })
-            assertEquals(listOf("Ch 9", "Ch 10"), dao.observeSeriesBooks("s").first().map { it.title })
             assertEquals("Saga", dao.observeDetails("Ch 9").first()?.seriesName)
         }
 }

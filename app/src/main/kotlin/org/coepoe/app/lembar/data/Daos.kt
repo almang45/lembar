@@ -91,9 +91,6 @@ interface BookDao {
     fun observeAll(): Flow<List<BookEntity>>
 
     @Query("SELECT * FROM book WHERE id = :id")
-    fun observe(id: String): Flow<BookEntity?>
-
-    @Query("SELECT * FROM book WHERE id = :id")
     suspend fun get(id: String): BookEntity?
 
     @Query("SELECT * FROM book WHERE identity = :identity")

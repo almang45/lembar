@@ -47,8 +47,7 @@ class BookEditor
             edit: BookEdit,
         ) {
             val identity = db.bookDao().get(bookId)?.identity ?: return
-            val coverPath =
-                edit.cover?.let { covers.save(identity, readImage(it)) ?: throw UnusableCoverException() }
+            val coverPath = edit.cover?.let { saveCover(identity, it) ?: throw UnusableCoverException() }
             val unusedCover =
                 db.withWriteTransaction {
                     // Read again: a scan may have changed the book meanwhile.
@@ -70,6 +69,17 @@ class BookEditor
             unusedCover?.let { covers.delete(it) }
         }
 
+        private suspend fun saveCover(
+            identity: String,
+            uri: Uri,
+        ): String? =
+            try {
+                covers.save(identity, readImage(uri))
+            } catch (e: OutOfMemoryError) {
+                // Loading or decoding one oversized image; its memory is free again here.
+                unreadable(e)
+            }
+
         private suspend fun readImage(uri: Uri): ByteArray? =
             withContext(Dispatchers.IO) {
                 try {
@@ -85,7 +95,7 @@ class BookEditor
                 }
             }
 
-        private fun unreadable(error: Exception): ByteArray? {
+        private fun unreadable(error: Throwable): Nothing? {
             // Class name only: the message holds the URI.
             Timber.w("cannot read picked cover: %s", error.javaClass.simpleName)
             return null

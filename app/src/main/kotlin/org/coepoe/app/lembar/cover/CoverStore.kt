@@ -1,8 +1,14 @@
+// The androidx class would be one more dependency for a single tag.
+@file:SuppressLint("ExifInterface")
+
 package org.coepoe.app.lembar.cover
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import androidx.core.graphics.scale
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +26,7 @@ import kotlin.math.roundToInt
 private const val MAX_WIDTH = 480
 private const val MAX_HEIGHT = 960
 private const val WEBP_QUALITY = 80
+private const val QUARTER_TURN = 90f
 
 /**
  * Cover thumbnails as WebP files. They live in filesDir, not cacheDir: an incremental scan skips unchanged
@@ -113,7 +120,12 @@ internal fun decodeThumbnail(
     BitmapFactory.decodeByteArray(image, 0, image.size, options)
     if (options.outWidth <= 0 || options.outHeight <= 0) return null
 
-    val scale = minOf(1.0, MAX_WIDTH.toDouble() / options.outWidth, MAX_HEIGHT.toDouble() / options.outHeight)
+    val orientation = orientationOf(image)
+    // From here on the orientations lay the image on its side.
+    val onSide = orientation >= ExifInterface.ORIENTATION_TRANSPOSE
+    val maxWidth = if (onSide) MAX_HEIGHT else MAX_WIDTH
+    val maxHeight = if (onSide) MAX_WIDTH else MAX_HEIGHT
+    val scale = minOf(1.0, maxWidth.toDouble() / options.outWidth, maxHeight.toDouble() / options.outHeight)
     val width = (options.outWidth * scale).roundToInt().coerceAtLeast(1)
     val height = (options.outHeight * scale).roundToInt().coerceAtLeast(1)
     options.inJustDecodeBounds = false
@@ -121,4 +133,60 @@ internal fun decodeThumbnail(
     return BitmapFactory
         .decodeByteArray(image, 0, image.size, options)
         ?.let { decoded -> decoded.scale(width, height).also { if (it !== decoded) decoded.recycle() } }
+        ?.let { scaled -> upright(scaled, orientation).also { if (it !== scaled) scaled.recycle() } }
+}
+
+// Damaged EXIF data must not cost the book its cover, whatever the parser throws.
+@Suppress("TooGenericExceptionCaught")
+private fun orientationOf(image: ByteArray): Int =
+    try {
+        ExifInterface(image.inputStream())
+            .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    } catch (e: Exception) {
+        Timber.w("unreadable EXIF data: %s", e.javaClass.simpleName)
+        ExifInterface.ORIENTATION_NORMAL
+    }
+
+/** BitmapFactory ignores the EXIF orientation, and the WebP file does not carry it. */
+private fun upright(
+    bitmap: Bitmap,
+    orientation: Int,
+): Bitmap {
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> {
+            matrix.setScale(-1f, 1f)
+        }
+
+        ExifInterface.ORIENTATION_ROTATE_180 -> {
+            matrix.setRotate(2 * QUARTER_TURN)
+        }
+
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> {
+            matrix.setScale(1f, -1f)
+        }
+
+        ExifInterface.ORIENTATION_TRANSPOSE -> {
+            matrix.setRotate(QUARTER_TURN)
+            matrix.postScale(-1f, 1f)
+        }
+
+        ExifInterface.ORIENTATION_ROTATE_90 -> {
+            matrix.setRotate(QUARTER_TURN)
+        }
+
+        ExifInterface.ORIENTATION_TRANSVERSE -> {
+            matrix.setRotate(-QUARTER_TURN)
+            matrix.postScale(-1f, 1f)
+        }
+
+        ExifInterface.ORIENTATION_ROTATE_270 -> {
+            matrix.setRotate(-QUARTER_TURN)
+        }
+
+        else -> {
+            return bitmap
+        }
+    }
+    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
 }

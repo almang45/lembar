@@ -46,6 +46,8 @@ import org.coepoe.app.lembar.ui.common.LembarTopBar
 import org.coepoe.app.lembar.ui.common.ShowMessage
 import org.coepoe.app.lembar.ui.common.formatIndex
 
+private const val MAX_FIELD_LENGTH = 500
+
 @Composable
 fun EditBookScreen(
     onBack: () -> Unit,
@@ -64,7 +66,15 @@ fun EditBookScreen(
             onNoPicker = { viewModel.showMessage(R.string.edit_error_no_picker) },
         )
 
-    ShowMessage(message, snackbar, onShown = { viewModel.messageShown() })
+    ShowMessage(
+        message = message,
+        snackbar = snackbar,
+        onShown = {
+            // Kept, the rejected image would fail every further save.
+            if (message == R.string.edit_error_cover) cover = null
+            viewModel.messageShown()
+        },
+    )
     LaunchedEffect(saveState) { if (saveState == SaveState.SAVED) onBack() }
 
     Scaffold(
@@ -150,7 +160,8 @@ private fun Field(
 ) {
     OutlinedTextField(
         value = value,
-        onValueChange = onChange,
+        // A longer value from a file stays whole.
+        onValueChange = { onChange(it.take(maxOf(MAX_FIELD_LENGTH, value.length))) },
         modifier = Modifier.fillMaxWidth(),
         label = { Text(stringResource(label)) },
         isError = isError,

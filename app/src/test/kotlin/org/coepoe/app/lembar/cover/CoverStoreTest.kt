@@ -2,7 +2,9 @@ package org.coepoe.app.lembar.cover
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -58,6 +60,33 @@ class CoverStoreTest {
         assertEquals(480 to 240, thumbnail(1000, 500))
         assertEquals(26 to 960, thumbnail(800, 30_000))
         assertEquals(100 to 150, thumbnail(100, 150))
+    }
+
+    @Test
+    fun `cover is turned upright by its EXIF orientation`() {
+        // Red on the left half; a quarter turn clockwise brings it to the top.
+        val bitmap = Bitmap.createBitmap(1000, 500, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        Canvas(bitmap).drawRect(0f, 0f, 500f, 500f, Paint().apply { color = Color.RED })
+        val image = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+
+        val thumbnail = checkNotNull(decodeThumbnail(withOrientation(image, 6)))
+
+        assertEquals(480 to 960, thumbnail.width to thumbnail.height)
+        assertTrue(Color.red(thumbnail.getPixel(240, 100)) > 200)
+        assertTrue(Color.blue(thumbnail.getPixel(240, 860)) > 200)
+    }
+
+    /** Puts a minimal EXIF segment, holding the orientation only, behind the JPEG start marker. */
+    private fun withOrientation(
+        jpeg: ByteArray,
+        orientation: Int,
+    ): ByteArray {
+        val tiff =
+            byteArrayOf(0x4D, 0x4D, 0, 42, 0, 0, 0, 8, 0, 1) +
+                byteArrayOf(0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation.toByte(), 0, 0) + ByteArray(4)
+        val body = "Exif".toByteArray() + ByteArray(2) + tiff
+        val header = byteArrayOf(0xFF.toByte(), 0xE1.toByte(), 0, (body.size + 2).toByte())
+        return jpeg.copyOfRange(0, 2) + header + body + jpeg.copyOfRange(2, jpeg.size)
     }
 
     @Test
