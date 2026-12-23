@@ -240,10 +240,10 @@ private fun collection(
     """<meta refines="#c" property="group-position">$position</meta>""" +
     type?.let { """<meta refines="#c" property="collection-type">$it</meta>""" }.orEmpty()
 
-internal fun png(): ByteArray =
+internal fun png(size: Int = 2): ByteArray =
     ByteArrayOutputStream()
         .also { out ->
-            Bitmap.createBitmap(2, 3, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
+            Bitmap.createBitmap(size, 3, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
         }.toByteArray()
 
 // Same shape as docs/spikes/fixtures/make_synthetic_epub.py plus lncrawl's non-linear cover page at the spine start.

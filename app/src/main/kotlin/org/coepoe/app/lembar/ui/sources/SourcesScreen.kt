@@ -1,21 +1,14 @@
 package org.coepoe.app.lembar.ui.sources
 
-import android.Manifest
 import android.content.ActivityNotFoundException
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
-import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -23,16 +16,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,6 +36,9 @@ import org.coepoe.app.lembar.R
 import org.coepoe.app.lembar.data.SourceEntity
 import org.coepoe.app.lembar.data.SourceState
 import org.coepoe.app.lembar.source.LocalFolders
+import org.coepoe.app.lembar.ui.common.LembarTopBar
+import org.coepoe.app.lembar.ui.common.ScanButton
+import org.coepoe.app.lembar.ui.common.ShowMessage
 
 @Composable
 fun SourcesScreen(
@@ -76,62 +69,19 @@ fun SourcesScreen(
     // Grants can be revoked, and folders deleted, while the app is in the background.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
 
-    message?.let { id ->
-        val text = stringResource(id)
-        LaunchedEffect(id) {
-            snackbar.showSnackbar(text)
-            viewModel.messageShown()
-        }
-    }
+    ShowMessage(message, snackbar, onShown = { viewModel.messageShown() })
 
     SourcesContent(
         sources = sources,
         snackbar = snackbar,
         topBar = {
-            SourcesTopBar(onBack) {
+            LembarTopBar(stringResource(R.string.sources_title), onBack) {
                 if (!sources.isNullOrEmpty()) ScanButton(scanning, onScan = { viewModel.scan() })
             }
         },
         onPickFolder = ::pickFolder,
         onRemove = { viewModel.remove(it) },
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SourcesTopBar(
-    onBack: () -> Unit,
-    actions: @Composable RowScope.() -> Unit,
-) {
-    TopAppBar(
-        title = { Text(stringResource(R.string.sources_title)) },
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
-            }
-        },
-        actions = actions,
-    )
-}
-
-@Composable
-private fun ScanButton(
-    scanning: Boolean,
-    onScan: () -> Unit,
-) {
-    // Denied, a scan only runs without its progress notification.
-    val notificationPermission = rememberLauncherForActivityResult(RequestPermission()) {}
-    TextButton(
-        onClick = {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            onScan()
-        },
-        enabled = !scanning,
-    ) {
-        Text(stringResource(if (scanning) R.string.scan_running else R.string.scan_now))
-    }
 }
 
 @Composable

@@ -41,7 +41,7 @@ fun readComicMetadata(
     folderName: String?,
     comicInfo: InputStream?,
 ): ComicMetadata {
-    val fields = comicInfo?.let { parseFields(it.readCapped()) }.orEmpty()
+    val fields = comicInfo?.let { parseFields(it.readCapped(MAX_COMIC_INFO_BYTES)) }.orEmpty()
 
     fun text(name: String) = fields[name]?.trim()?.ifEmpty { null }
 
@@ -64,7 +64,7 @@ fun readComicMetadata(
 }
 
 // BigDecimal rejects what toDouble() lets through: "NaN", "Infinity", "1d".
-private fun parseIndex(value: String?): Double? =
+internal fun parseIndex(value: String?): Double? =
     value
         ?.takeIf { it.length <= MAX_NUMBER_LENGTH }
         ?.toBigDecimalOrNull()
@@ -103,11 +103,11 @@ private fun parseFields(xml: ByteArray): Map<String, String> {
     return fields
 }
 
-/** Reads at most about [MAX_COMIC_INFO_BYTES]: a zip bomb ends up as a truncated document instead of an OOM. */
-private fun InputStream.readCapped(): ByteArray {
+/** Reads at most about [limit] bytes: a zip bomb ends up as a truncated document instead of an OOM. */
+internal fun InputStream.readCapped(limit: Int): ByteArray {
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-    while (out.size() < MAX_COMIC_INFO_BYTES) {
+    while (out.size() < limit) {
         val count = read(buffer)
         if (count < 0) break
         out.write(buffer, 0, count)

@@ -8,12 +8,10 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,10 +22,9 @@ import org.coepoe.app.lembar.data.SourceKind
 import org.coepoe.app.lembar.data.SourceState
 import org.coepoe.app.lembar.source.LocalFolders
 import org.coepoe.app.lembar.source.scan.ScanScheduler
+import org.coepoe.app.lembar.ui.common.stateWhileShown
 import timber.log.Timber
 import javax.inject.Inject
-
-private const val STOP_TIMEOUT_MS = 5_000L
 
 @HiltViewModel
 class SourcesViewModel
@@ -42,10 +39,10 @@ class SourcesViewModel
 
         /** Null until the first load, so the empty text does not flash. */
         val sources: StateFlow<List<SourceEntity>?> =
-            localSources.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+            localSources.stateWhileShown(viewModelScope, null)
 
         val scanning: StateFlow<Boolean> =
-            scans.scanning.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+            scans.scanning.stateWhileShown(viewModelScope, false)
 
         private val _message = MutableStateFlow<Int?>(null)
 
@@ -131,7 +128,7 @@ class SourcesViewModel
                 } catch (e: Exception) {
                     // Class name only: the message may hold a folder URI.
                     Timber.w("source operation failed: %s", e.javaClass.simpleName)
-                    showMessage(R.string.sources_error_generic)
+                    showMessage(R.string.error_generic)
                 }
             }
     }

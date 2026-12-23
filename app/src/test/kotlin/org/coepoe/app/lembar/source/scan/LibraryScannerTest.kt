@@ -29,6 +29,7 @@ import org.coepoe.app.lembar.source.comic.ComicInfoReader
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -416,6 +417,27 @@ class LibraryScannerTest {
         assertFalse(cover.exists())
         assertNull(book("epub:a").coverPath)
         assertNotNull(book("epub:another").coverPath)
+    }
+
+    @Test
+    fun `changed cover gets a new path and leaves no unused file`() {
+        val thumbnails = File(app.filesDir, "thumbs")
+        write("a.epub", novel("a"))
+        scan()
+        val first = book("epub:a").coverPath
+
+        write("a.epub", novel("a", title = "Longer title", cover = png(size = 20)))
+        scan()
+        val second = checkNotNull(book("epub:a").coverPath)
+        assertNotEquals(first, second)
+        assertEquals(listOf(File(second)), thumbnails.listFiles()?.toList())
+
+        // Once the user edited the book, a scanned cover is not used either.
+        runBlocking { db.bookDao().update(book("epub:a").copy(metadataLocked = true)) }
+        write("a.epub", novel("a", title = "Short"))
+        scan()
+        assertEquals(second, book("epub:a").coverPath)
+        assertEquals(listOf(File(second)), thumbnails.listFiles()?.toList())
     }
 
     @Test

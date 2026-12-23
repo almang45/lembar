@@ -147,10 +147,11 @@ class LibraryScanner
             scanned: ScannedBook,
         ) {
             val book = scanned.book.copy(coverPath = covers.save(scanned.book.identity, scanned.cover))
-            val orphan =
+            val unusedCovers =
                 db.withWriteTransaction {
-                    val previousId = db.bookLocationDao().forUri(source.id, file.uri)?.bookId
-                    val locked = db.bookDao().findByIdentity(book.identity)?.metadataLocked == true
+                    val replaced = db.bookLocationDao().forUri(source.id, file.uri)?.let { db.bookDao().get(it.bookId) }
+                    val existing = db.bookDao().findByIdentity(book.identity)
+                    val locked = existing?.metadataLocked == true
                     // A locked book keeps its series, so do not create one that would stay empty.
                     val seriesId =
                         scanned.series?.takeUnless { locked }?.let { db.seriesDao().findOrCreate(it, book.type) }
@@ -165,10 +166,13 @@ class LibraryScanner
                             lastModified = file.lastModified,
                         ),
                     )
-                    previousId?.takeIf { it != bookId && db.bookDao().clearCoverIfUnlocated(it) > 0 }
+                    // The file now holds another book; the previous one stays for its progress, without its thumbnail.
+                    val orphan =
+                        replaced?.takeIf { it.id != bookId && db.bookDao().clearCoverIfUnlocated(it.id) > 0 }
+                    setOfNotNull(existing?.coverPath, book.coverPath, orphan?.coverPath) -
+                        setOfNotNull(db.bookDao().get(bookId)?.coverPath)
                 }
-            // The file now holds another book; the previous one stays for its progress, without its thumbnail.
-            orphan?.let { db.bookDao().observe(it).first() }?.let { covers.delete(it.identity) }
+            unusedCovers.forEach { covers.delete(it) }
         }
 
         private suspend fun readEpub(

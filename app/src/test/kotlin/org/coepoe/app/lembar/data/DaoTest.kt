@@ -108,7 +108,7 @@ class DaoTest {
             db.seriesDao().insert(SeriesEntity(id = it, name = it, type = BookType.NOVEL))
         }
         db.bookDao().insert(existing)
-        return db.bookDao().observe(db.bookDao().upsertByIdentity(scanned)).first()
+        return db.bookDao().get(db.bookDao().upsertByIdentity(scanned))
     }
 
     @Test
@@ -142,6 +142,21 @@ class DaoTest {
 
             dao.upsertByIdentity(book.copy(coverPath = "new.webp"))
             assertEquals("new.webp", dao.findByIdentity("epub:1")?.coverPath)
+        }
+
+    @Test
+    fun lockedBookKeepsItsCover() =
+        runBlocking {
+            val dao = db.bookDao()
+            dao.insert(book.copy(coverPath = "picked.webp", metadataLocked = true))
+            dao.insert(book.copy(id = "b2", identity = "epub:2", metadataLocked = true))
+
+            dao.upsertByIdentity(book.copy(coverPath = "scanned.webp"))
+            dao.upsertByIdentity(book.copy(identity = "epub:2", coverPath = "scanned.webp"))
+
+            assertEquals("picked.webp", dao.get("b1")?.coverPath)
+            assertEquals("scanned.webp", dao.get("b2")?.coverPath)
+            assertEquals(0, dao.clearCoverIfUnlocated("b1"))
         }
 
     @Test
@@ -223,7 +238,7 @@ class DaoTest {
             db.sourceDao().delete("s1")
 
             assertEquals(emptyList<BookLocationEntity>(), db.bookLocationDao().forSource("s1"))
-            assertEquals(book, db.bookDao().observe("b1").first())
+            assertEquals(book, db.bookDao().get("b1"))
             assertEquals(1, progressCount())
         }
 

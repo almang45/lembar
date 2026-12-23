@@ -91,7 +91,7 @@ interface BookDao {
     fun observeAll(): Flow<List<BookEntity>>
 
     @Query("SELECT * FROM book WHERE id = :id")
-    fun observe(id: String): Flow<BookEntity?>
+    suspend fun get(id: String): BookEntity?
 
     @Query("SELECT * FROM book WHERE identity = :identity")
     suspend fun findByIdentity(identity: String): BookEntity?
@@ -104,7 +104,7 @@ interface BookDao {
 
     /**
      * Stores scanned metadata and returns the id to use for the book's location. A known identity keeps
-     * its id and reading state, its cover when the scan found none, and its metadata when locked.
+     * its id and reading state, its cover when the scan found none, and its metadata and cover when locked.
      * Not `@Upsert`: that matches on id, so a known identity under a new id would be dropped silently.
      */
     @Transaction
@@ -124,7 +124,12 @@ interface BookDao {
                 seriesId = metadata.seriesId,
                 seriesIndex = metadata.seriesIndex,
                 metadataLocked = existing.metadataLocked,
-                coverPath = book.coverPath ?: existing.coverPath,
+                coverPath =
+                    if (existing.metadataLocked) {
+                        existing.coverPath ?: book.coverPath
+                    } else {
+                        book.coverPath ?: existing.coverPath
+                    },
                 readingMode = existing.readingMode,
                 status = existing.status,
                 addedAt = existing.addedAt,
@@ -134,10 +139,14 @@ interface BookDao {
         return existing.id
     }
 
-    /** Clears the cover of a book that no file belongs to any more; returns the number of books changed. */
+    /**
+     * Clears the cover of a book that no file belongs to any more; returns the number of books changed. A locked
+     * book keeps it: the user may have picked that cover, and no rescan could bring it back.
+     */
     @Query(
         "UPDATE book SET coverPath = NULL " +
-            "WHERE id = :id AND NOT EXISTS (SELECT 1 FROM book_location WHERE bookId = :id)",
+            "WHERE id = :id AND metadataLocked = 0 " +
+            "AND NOT EXISTS (SELECT 1 FROM book_location WHERE bookId = :id)",
     )
     suspend fun clearCoverIfUnlocated(id: String): Int
 }

@@ -256,7 +256,7 @@ Perubahan dari plan lama: `deletedAt` (tombstone) dibuang karena tidak ada sync 
 | `reading_session` | `id` PK, `bookId` FK, `startedAt`, `endedAt`, `progressDelta` |
 
 - `exportSchema = true`, setiap perubahan skema punya `Migration` + test `MigrationTestHelper`. Mulai dari versi 1 di F1; tabel ditambah di fase yang membutuhkannya, bukan semuanya di awal.
-- `book.metadataLocked` (default false) di-set saat pengguna mengedit metadata. Selama true, scan ulang tidak menimpa `title`, `authors`, `description`, `seriesId`, `seriesIndex`; lokasi tetap diperbarui.
+- `book.metadataLocked` (default false) di-set saat pengguna mengedit metadata. Selama true, scan ulang tidak menimpa `title`, `authors`, `description`, `seriesId`, `seriesIndex`, `coverPath` (buku tanpa cover tetap menerima cover hasil scan); lokasi tetap diperbarui.
 - `source.id` diturunkan dari `kind` + `uriOrUrl` saat source dibuat (pengecualian dari UUID acak di §4). Folder yang dihapus lalu ditambah lagi mendapat ID yang sama, jadi identitas `<sourceId>:<path relatif>` (5.2) tetap cocok.
 - Index: `source(kind, uriOrUrl)` UNIQUE, `book(identity)`, `book(lastOpenedAt)`, `book_location(sourceId, uri)`, semua FK.
 - Rahasia (Auth Key, header Access) tidak pernah masuk DB atau backup; hanya `secretRef`.

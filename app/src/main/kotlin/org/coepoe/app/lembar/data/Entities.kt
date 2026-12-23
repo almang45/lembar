@@ -68,7 +68,7 @@ data class BookEntity(
     val status: BookStatus = BookStatus.UNREAD,
     val addedAt: Long,
     val lastOpenedAt: Long? = null,
-    /** Set once the user edits the metadata; a rescan then leaves title, authors, description and series alone. */
+    /** Set once the user edits the book; a rescan then leaves title, authors, description, series and cover alone. */
     val metadataLocked: Boolean = false,
 )
 

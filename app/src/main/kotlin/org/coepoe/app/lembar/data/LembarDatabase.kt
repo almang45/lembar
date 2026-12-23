@@ -22,4 +22,6 @@ abstract class LembarDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
 
     abstract fun bookLocationDao(): BookLocationDao
+
+    abstract fun libraryDao(): LibraryDao
 }
