@@ -70,7 +70,8 @@ class LibraryDaoTest {
         assertEquals(listOf("Ch 10", "Ch 9"), books(query = "saga"))
         assertEquals(listOf("Alpha 100%"), books(query = "%"))
         assertEquals(listOf("snake_case"), books(query = "_"))
-        assertEquals(emptyList<String>(), books(query = "\\"))
+        // The escape character itself.
+        assertEquals(emptyList<String>(), books(query = "!"))
         // Past SQLite's own limit.
         assertEquals(emptyList<String>(), books(query = "x".repeat(60_000)))
     }

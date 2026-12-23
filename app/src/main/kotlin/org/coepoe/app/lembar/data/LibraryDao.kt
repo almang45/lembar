@@ -42,8 +42,8 @@ interface LibraryDao {
             "WHERE (:type IS NULL OR book.type = :type) " +
             "AND (:status IS NULL OR book.status = :status) " +
             "AND (:format IS NULL OR book.format = :format) " +
-            "AND (book.title LIKE :pattern ESCAPE '\\' OR book.authors LIKE :pattern ESCAPE '\\' " +
-            "OR series.name LIKE :pattern ESCAPE '\\') " +
+            "AND (book.title LIKE :pattern ESCAPE '!' OR book.authors LIKE :pattern ESCAPE '!' " +
+            "OR series.name LIKE :pattern ESCAPE '!') " +
             "ORDER BY CASE :sort WHEN 'RECENTLY_ADDED' THEN book.addedAt " +
             "WHEN 'RECENTLY_READ' THEN book.lastOpenedAt END DESC, " +
             "CASE WHEN :sort = 'SERIES' THEN series.name IS NULL END, " +
@@ -83,4 +83,4 @@ interface LibraryDao {
 
 /** The LIKE pattern for books containing [query]; SQLite rejects patterns past 50,000 bytes. */
 fun searchPattern(query: String): String =
-    "%" + query.trim().take(MAX_SEARCH_LENGTH).replace(Regex("""[\\%_]""")) { "\\" + it.value } + "%"
+    "%" + query.trim().take(MAX_SEARCH_LENGTH).replace(Regex("[!%_]")) { "!" + it.value } + "%"
