@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Single-tint app mark, the middle 60dp of the launcher icon; gaps stand in for its colors. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="60"
+    android:viewportHeight="60">
+    <group
+        android:translateX="-24"
+        android:translateY="-24">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M43.76 28.64H71.52A2.96 2.96 0 0 1 74.48 31.6V69.04A2.96 2.96 0 0 1 71.52 72H69.6V46.56L56.64 33.6H40.8V31.6A2.96 2.96 0 0 1 43.76 28.64Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M36.48 36H53.52V46.64A2.96 2.96 0 0 0 56.48 49.6H67.2V76.4A2.96 2.96 0 0 1 64.24 79.36H36.48A2.96 2.96 0 0 1 33.52 76.4V38.96A2.96 2.96 0 0 1 36.48 36Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M55.6 36V44.56A2.96 2.96 0 0 0 58.56 47.52H67.2Z" />
+    </group>
+</vector>

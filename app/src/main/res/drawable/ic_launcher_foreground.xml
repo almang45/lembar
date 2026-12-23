@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Two stacked sheets inside the 66dp safe zone: accent sheet behind, white sheet in front. -->
+<!-- Two stacked sheets inside the 66dp safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -7,8 +7,11 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#C8873A"
-        android:pathData="M44,30h28a4,4 0,0 1,4 4v38a4,4 0,0 1,-4 4h-28a4,4 0,0 1,-4 -4v-38a4,4 0,0 1,4 -4z" />
+        android:pathData="M43.76 28.64H71.52A2.96 2.96 0 0 1 74.48 31.6V69.04A2.96 2.96 0 0 1 71.52 72H43.76A2.96 2.96 0 0 1 40.8 69.04V31.6A2.96 2.96 0 0 1 43.76 28.64Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M36,36h28a4,4 0,0 1,4 4v38a4,4 0,0 1,-4 4h-28a4,4 0,0 1,-4 -4v-38a4,4 0,0 1,4 -4z" />
+        android:pathData="M36.48 36H55.6L67.2 47.52V76.4A2.96 2.96 0 0 1 64.24 79.36H36.48A2.96 2.96 0 0 1 33.52 76.4V38.96A2.96 2.96 0 0 1 36.48 36Z" />
+    <path
+        android:fillColor="#DEE0FF"
+        android:pathData="M55.6 36V44.56A2.96 2.96 0 0 0 58.56 47.52H67.2Z" />
 </vector>
