@@ -95,7 +95,8 @@ class LibraryDaoTest {
             listOf("Ch 11", "Ch 2", "Ch 1").forEach { insert(it) { copy(seriesId = "s") } }
             val chapters = listOf("Ch 9", "Ch 10", "Ch 1", "Ch 2", "Ch 11")
 
-            assertEquals(chapters, dao.observeSeriesBooks("s").inSeriesOrder().first().map { it.title })
+            val series = dao.observeSeriesBooks("s").inSeriesOrder().first()
+            assertEquals(chapters, series.map { it.title })
             val all = dao.observeBooks(null, null, null, searchPattern(""), LibrarySort.SERIES)
             assertEquals(
                 chapters + listOf("Alpha 100%", "beta", "snake_case"),
