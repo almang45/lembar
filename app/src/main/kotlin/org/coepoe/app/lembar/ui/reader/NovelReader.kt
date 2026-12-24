@@ -17,6 +17,8 @@ import kotlinx.coroutines.launch
 import org.coepoe.app.lembar.source.classNames
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.epub.EpubPreferences
+import org.readium.r2.navigator.epub.css.RsProperties
 import org.readium.r2.navigator.input.InputListener
 import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.navigator.util.DirectionalNavigationAdapter
@@ -29,9 +31,14 @@ import org.readium.r2.shared.util.content.ContentResolverError
 import org.readium.r2.shared.util.data.ReadError
 import timber.log.Timber
 
+/** Set on the root of every chapter and inherited: a long line of "=====" would run into the next page. */
+@OptIn(ExperimentalReadiumApi::class)
+private val WRAP_LONG_WORDS = RsProperties(overrides = mapOf("overflow-wrap" to "anywhere"))
+
 /**
- * The pages of [publication], and the only place that knows Readium's navigator. Taps on the left and right edges
- * turn the page. [initialLocator] counts only when the navigator is created; null is the beginning.
+ * The pages of [publication], and the only place that knows Readium's navigator. A chapter scrolls, and a
+ * swipe to the side opens the next one. [initialLocator] counts only when the navigator is created; null is the
+ * beginning.
  */
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
@@ -54,7 +61,9 @@ fun NovelReader(
             fragments.fragmentFactory =
                 EpubNavigatorFactory(publication).createFragmentFactory(
                     initialLocator = initialLocator,
+                    initialPreferences = EpubPreferences(scroll = true),
                     listener = NavigatorListener(onAccessLost = { currentOnAccessLost() }),
+                    configuration = EpubNavigatorFragment.Configuration(readiumCssRsProperties = WRAP_LONG_WORDS),
                 )
             onDispose { fragments.fragmentFactory = EpubNavigatorFragment.createDummyFactory() }
         }
@@ -63,7 +72,7 @@ fun NovelReader(
             // Not saveable: a new navigator starts at initialLocator, not at a second copy of the position.
             fragmentState = remember { FragmentState() },
         ) { navigator ->
-            // First, as it consumes the taps on the edges.
+            // First, as it consumes the taps on the edges when the book has pages; it ignores them while scrolling.
             navigator.addInputListener(DirectionalNavigationAdapter(navigator))
             navigator.addInputListener(
                 object : InputListener {

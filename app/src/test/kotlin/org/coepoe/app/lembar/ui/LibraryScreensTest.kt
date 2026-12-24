@@ -144,7 +144,7 @@ class LibraryScreensTest {
     }
 
     @Test
-    fun `rotating an open book leaves one navigator`() {
+    fun `rotating an open book leaves one navigator that scrolls`() {
         val files = folder.root
         File(files, "book.epub").writeBytes(epub(METADATA, chapters = 2, cover = null))
         Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = files
@@ -160,7 +160,7 @@ class LibraryScreensTest {
                 scenario.onActivity { activity ->
                     navigators = activity.supportFragmentManager.fragments.filterIsInstance<EpubNavigatorFragment>()
                 }
-                navigators.singleOrNull()?.isResumed == true
+                navigators.singleOrNull()?.let { it.isResumed && it.settings.value.scroll } == true
             }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")
