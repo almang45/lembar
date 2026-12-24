@@ -3,6 +3,8 @@ package org.coepoe.app.lembar
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.NavHostController
@@ -55,7 +57,17 @@ class MainActivity : FragmentActivity() {
 private fun LembarNavHost(navController: NavHostController) {
     fun open(route: Any) = navController.navigate(route) { launchSingleTop = true }
 
-    NavHost(navController = navController, startDestination = HomeRoute) {
+    NavHost(
+        navController = navController,
+        startDestination = HomeRoute,
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { ExitTransition.None },
+        // The back gesture has its own defaults, which do not follow the ones above.
+        predictivePopEnterTransition = { EnterTransition.None },
+        predictivePopExitTransition = { ExitTransition.None },
+    ) {
         composable<HomeRoute> {
             HomeScreen(
                 onOpenBook = { open(BookRoute(it)) },

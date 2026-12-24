@@ -1,9 +1,12 @@
 package org.coepoe.app.lembar.ui
 
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
@@ -128,6 +131,29 @@ class LibraryScreensTest {
 
         val book = withDatabase { db -> db.bookDao().get("Alpha") }
         assertEquals("Gamma" to true, book?.run { title to metadataLocked })
+    }
+
+    @Test
+    fun `back gesture can be cancelled or finished`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun swipeBack(end: OnBackPressedDispatcher.() -> Unit) {
+                val event = BackEventCompat(0f, 0f, 0.5f, BackEventCompat.EDGE_LEFT)
+                scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackStarted(event) }
+                compose.waitForIdle()
+                scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackProgressed(event) }
+                compose.waitForIdle()
+                scenario.onActivity { it.onBackPressedDispatcher.end() }
+                compose.waitForIdle()
+            }
+            click("Choose folders")
+            awaitText("Add folder")
+            swipeBack { dispatchOnBackCancelled() }
+            compose.onNodeWithText("Add folder").assertIsDisplayed()
+            compose.onNodeWithText("Choose folders").assertDoesNotExist()
+            swipeBack { onBackPressed() }
+            compose.onNodeWithText("Choose folders").assertIsDisplayed()
+            compose.onNodeWithText("Add folder").assertDoesNotExist()
+        }
     }
 
     @Test
