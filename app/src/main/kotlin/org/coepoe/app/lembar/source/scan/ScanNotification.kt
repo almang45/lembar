@@ -35,7 +35,7 @@ internal class ScanNotification(
             NOTIFICATION_ID,
             Notification
                 .Builder(context, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_notify_sync)
+                .setSmallIcon(R.drawable.ic_mark)
                 .setContentTitle(context.getString(R.string.scan_running))
                 .setProgress(total, done, false)
                 .setOngoing(true)
