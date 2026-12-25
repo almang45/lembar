@@ -5,6 +5,8 @@ import kotlinx.coroutines.runBlocking
 import org.coepoe.app.lembar.epub.FolderProvider
 import org.coepoe.app.lembar.epub.METADATA
 import org.coepoe.app.lembar.epub.epub
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -40,6 +42,33 @@ class ZipContentTest {
         assertThrows(IOException::class.java) { read(ReadError.Access(ContentResolverError.IO(IOException()))) }
         assertThrows(IOException::class.java) { read(ReadError.OutOfMemory(OutOfMemoryError())) }
     }
+
+    @Test
+    fun `reading goes on after a failure`() =
+        runBlocking {
+            val bytes = Random(0).nextBytes(100)
+            File(folder.root, "book.epub").writeBytes(bytes)
+            val provider = Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files")
+            provider.root = folder.root
+            val resolver = RuntimeEnvironment.getApplication().contentResolver
+
+            UncachedContent("content://org.example.files/book.epub".toUri(), resolver).use { content ->
+                suspend fun read(range: IntRange) = content.read(range.first.toLong()..range.last.toLong()).getOrNull()
+                assertArrayEquals(bytes.sliceArray(0..9), read(0..9))
+
+                // The stream breaks, the file is fine.
+                provider.opened.forEach { it.close() }
+                assertArrayEquals(bytes.sliceArray(10..19), read(10..19))
+
+                provider.opened.forEach { it.close() }
+                provider.failure = IllegalArgumentException("Missing file")
+                assertNull(read(20..29))
+                assertNull(content.length().getOrNull())
+                provider.failure = null
+                assertEquals(100L, content.length().getOrNull())
+                assertArrayEquals(bytes.sliceArray(20..29), read(20..29))
+            }
+        }
 
     @Test
     fun `document that vanishes after opening is not found, not damaged`() =
