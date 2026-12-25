@@ -36,6 +36,7 @@ import org.coepoe.app.lembar.data.BookFormat
 import org.coepoe.app.lembar.data.BookLocationEntity
 import org.coepoe.app.lembar.data.BookType
 import org.coepoe.app.lembar.data.LembarDatabase
+import org.coepoe.app.lembar.data.ReadingProgressEntity
 import org.coepoe.app.lembar.data.SourceEntity
 import org.coepoe.app.lembar.data.SourceKind
 import org.coepoe.app.lembar.epub.FolderProvider
@@ -222,8 +223,11 @@ class LibraryScreensTest {
     }
 
     @Test
-    fun `rotating an open book leaves one navigator that scrolls`() {
+    fun `rotating an open book leaves one navigator that scrolls at the stored position`() {
         addBook()
+        val json =
+            """{"href":"chapter_00003.xhtml","type":"application/xhtml+xml","locations":{"progression":0.4}}"""
+        withDatabase { it.readingProgressDao().upsert(ReadingProgressEntity("b1", json, percent = 0.6, updatedAt = 1)) }
 
         fun awaitOneNavigator(scenario: ActivityScenario<MainActivity>) =
             compose.waitUntil(TIMEOUT_MS) {
@@ -231,7 +235,11 @@ class LibraryScreensTest {
                 scenario.onActivity { activity ->
                     navigators = activity.supportFragmentManager.fragments.filterIsInstance<EpubNavigatorFragment>()
                 }
-                navigators.singleOrNull()?.let { it.isResumed && it.settings.value.scroll } == true
+                navigators.singleOrNull()?.let {
+                    val locator = it.currentLocator.value
+                    it.isResumed && it.settings.value.scroll && locator.href.toString() == "chapter_00003.xhtml" &&
+                        locator.locations.progression == 0.4
+                } == true
             }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")

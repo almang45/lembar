@@ -33,6 +33,12 @@ class FolderListing(
     val complete: Boolean,
 )
 
+/** Differs once the file has been replaced; a value the provider does not report is null. */
+data class FileStamp(
+    val size: Long?,
+    val lastModified: Long?,
+)
+
 /**
  * SAF grants and content of the folders picked with `ACTION_OPEN_DOCUMENT_TREE`. Never logs a URI: it holds
  * folder names.
@@ -104,6 +110,24 @@ class LocalFolders
                 FolderListing(files, complete)
             }
 
+        /** Null when the file is gone, or its provider does not answer. */
+        suspend fun findStamp(file: Uri): FileStamp? =
+            withContext(Dispatchers.IO) {
+                // As in queryName: any exception means the file cannot be asked.
+                runCatching {
+                    resolver
+                        .query(file, arrayOf(Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED), null, null, null)
+                        ?.use {
+                            if (it.moveToFirst()) {
+                                FileStamp(it.long(Document.COLUMN_SIZE), it.long(Document.COLUMN_LAST_MODIFIED))
+                            } else {
+                                null
+                            }
+                        }
+                }.onFailure { Timber.w("cannot query file: %s", it.javaClass.simpleName) }
+                    .getOrNull()
+            }
+
         private fun queryChildren(
             tree: Uri,
             folderId: String,
@@ -165,14 +189,13 @@ private class Child(
         }
 }
 
-private fun Cursor.toChild(): Child {
-    fun long(column: String) = getColumnIndex(column).let { if (it < 0 || isNull(it)) null else getLong(it) }
+private fun Cursor.long(column: String) = getColumnIndex(column).let { if (it < 0 || isNull(it)) null else getLong(it) }
 
-    return Child(
+private fun Cursor.toChild() =
+    Child(
         id = getString(getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)),
         name = getString(getColumnIndexOrThrow(Document.COLUMN_DISPLAY_NAME)).orEmpty(),
         isFolder = getString(getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE)) == Document.MIME_TYPE_DIR,
         size = long(Document.COLUMN_SIZE),
         lastModified = long(Document.COLUMN_LAST_MODIFIED),
     )
-}

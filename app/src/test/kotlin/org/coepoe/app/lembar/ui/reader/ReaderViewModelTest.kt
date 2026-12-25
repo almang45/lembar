@@ -18,12 +18,16 @@ import org.coepoe.app.lembar.data.BookLocationDao
 import org.coepoe.app.lembar.data.BookLocationEntity
 import org.coepoe.app.lembar.data.BookType
 import org.coepoe.app.lembar.data.LembarDatabase
+import org.coepoe.app.lembar.data.ReadingProgressDao
+import org.coepoe.app.lembar.data.ReadingProgressEntity
 import org.coepoe.app.lembar.data.SourceEntity
 import org.coepoe.app.lembar.data.SourceKind
 import org.coepoe.app.lembar.epub.EpubOpener
 import org.coepoe.app.lembar.epub.FolderProvider
 import org.coepoe.app.lembar.epub.METADATA
 import org.coepoe.app.lembar.epub.epub
+import org.coepoe.app.lembar.epub.png
+import org.coepoe.app.lembar.source.LocalFolders
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -34,11 +38,15 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.util.Url
+import org.readium.r2.shared.util.mediatype.MediaType
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.io.File
+import java.time.Duration
 
 private const val TIMEOUT_MS = 10_000L
 
@@ -74,10 +82,13 @@ class ReaderViewModelTest {
     private fun viewModel(
         books: BookDao = db.bookDao(),
         locations: BookLocationDao = db.bookLocationDao(),
+        progress: ReadingProgressDao = db.readingProgressDao(),
     ) = ReaderViewModel(
         SavedStateHandle(mapOf("id" to "b1", "title" to "Judul")),
         books,
         locations,
+        progress,
+        LocalFolders(app),
         EpubOpener(app),
     )
 
@@ -144,8 +155,160 @@ class ReaderViewModelTest {
                     override suspend fun urisOf(bookId: String) = throw SQLiteException("disk full")
                 }
 
+            val progress =
+                object : ReadingProgressDao {
+                    override suspend fun get(bookId: String) = throw SQLiteException("disk full")
+
+                    override suspend fun upsert(progress: ReadingProgressEntity) = throw SQLiteException("disk full")
+                }
+
             assertTrue(viewModel(books = books).opened() is ReaderState.Ready)
+            viewModel(progress = progress).run {
+                assertTrue(opened() is ReaderState.Ready)
+                onLocatorChanged(locator("chapter_00001.xhtml"))
+                onPause()
+            }
             assertEquals(ReaderState.Failed, viewModel(locations = locations).opened())
+        }
+
+    private fun locator(
+        href: String,
+        progression: Double = 0.4,
+        totalProgression: Double = 0.5,
+    ) = Locator(
+        href = checkNotNull(Url(href)),
+        mediaType = MediaType.XHTML,
+        locations = Locator.Locations(progression = progression, totalProgression = totalProgression),
+    )
+
+    private suspend fun awaitSaved(locator: Locator) =
+        withTimeout(TIMEOUT_MS) {
+            while (db.readingProgressDao().get("b1")?.locatorJson != locator.toJSON().toString()) {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+                delay(10)
+            }
+        }
+
+    private fun writeBook(bytes: ByteArray) {
+        val file = File(folder.root, "book.epub")
+        val modified = file.lastModified()
+        file.writeBytes(bytes)
+        // Some file systems count in whole seconds.
+        file.setLastModified(modified + 10_000)
+    }
+
+    @Test
+    fun `position is stored while reading and when the screen closes`() =
+        runBlocking {
+            writeBook(epub(METADATA, chapters = 3, cover = null))
+            insertBook("$FILES/book.epub")
+            val viewModel = viewModel()
+            viewModel.opened()
+            assertNull(viewModel.locator.value)
+
+            val whileReading = locator("chapter_00002.xhtml", progression = 0.123456789)
+            viewModel.onLocatorChanged(whileReading)
+            awaitSaved(whileReading)
+            assertEquals(0.5, db.readingProgressDao().get("b1")?.percent)
+
+            val atTheEnd = locator("chapter_00003.xhtml", progression = 0.7)
+            viewModel.onLocatorChanged(atTheEnd)
+            viewModel.onPause()
+            ViewModelStore().apply { put("reader", viewModel) }.clear()
+            awaitSaved(atTheEnd)
+
+            val reopened = viewModel()
+            reopened.opened()
+            assertEquals(atTheEnd, reopened.locator.value)
+        }
+
+    @Test
+    fun `position survives in every kind of epub`() =
+        runBlocking {
+            insertBook("$FILES/book.epub")
+            val body = "<p><ruby>x<rt>y</rt></ruby></p><img src=\"cover.png\" alt=\"\"/>"
+            val books =
+                listOf(
+                    epub(METADATA, chapters = 2, cover = null, version = "2.0"),
+                    epub(METADATA, chapters = 2, cover = png(), body = body),
+                    epub(
+                        METADATA,
+                        chapters = 2,
+                        cover = null,
+                        spineAttributes = "page-progression-direction=\"rtl\"",
+                    ),
+                )
+            books.forEachIndexed { index, bytes ->
+                writeBook(bytes)
+                val position = locator("chapter_00002.xhtml", progression = index / 10.0)
+                viewModel().run {
+                    assertTrue(opened() is ReaderState.Ready)
+                    onLocatorChanged(position)
+                    onPause()
+                }
+                awaitSaved(position)
+                viewModel().run {
+                    opened()
+                    assertEquals(position, locator.value)
+                }
+            }
+        }
+
+    @Test
+    fun `replaced file is opened again at the same place`() =
+        runBlocking {
+            writeBook(epub(METADATA, chapters = 2, cover = null))
+            insertBook("$FILES/book.epub")
+            val viewModel = viewModel()
+            val first = viewModel.opened()
+            val position = locator("chapter_00002.xhtml")
+            viewModel.onLocatorChanged(position)
+
+            // The same novel, generated again with more chapters.
+            writeBook(epub(METADATA, chapters = 3, cover = null))
+            viewModel.onResume()
+
+            val second =
+                withTimeout(TIMEOUT_MS) { viewModel.state.first { it is ReaderState.Ready && it !== first } }
+            assertEquals(3, (second as ReaderState.Ready).publication.readingOrder.size)
+            assertEquals(position, viewModel.locator.value)
+        }
+
+    @Test
+    fun `position in a chapter that is gone becomes one as far into the book`() =
+        runBlocking {
+            writeBook(epub(METADATA, chapters = 4, cover = null))
+            insertBook("$FILES/book.epub")
+
+            suspend fun restored(json: String): Locator? {
+                db.readingProgressDao().upsert(ReadingProgressEntity("b1", json, percent = 0.5, updatedAt = 1))
+                val viewModel = viewModel()
+                assertTrue(viewModel.opened() is ReaderState.Ready)
+                return viewModel.locator.value
+            }
+
+            val moved = restored(locator("gone.xhtml").toJSON().toString())
+            assertEquals(Url("chapter_00003.xhtml"), moved?.href)
+            assertNull(restored(locator("gone.xhtml", totalProgression = 7.0).toJSON().toString()))
+            assertNull(restored("damaged"))
+        }
+
+    @Test
+    fun `file removed under the reader ends in an error and keeps the position`() =
+        runBlocking {
+            writeBook(epub(METADATA, chapters = 2, cover = null))
+            insertBook("$FILES/book.epub")
+            val viewModel = viewModel()
+            viewModel.opened()
+            val position = locator("chapter_00002.xhtml")
+            viewModel.onLocatorChanged(position)
+            viewModel.onPause()
+
+            File(folder.root, "book.epub").delete()
+            viewModel.onResume()
+
+            withTimeout(TIMEOUT_MS) { viewModel.state.first { it == ReaderState.Failed } }
+            awaitSaved(position)
         }
 
     private companion object {

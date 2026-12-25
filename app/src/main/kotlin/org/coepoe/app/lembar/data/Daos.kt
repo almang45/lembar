@@ -159,6 +159,15 @@ interface BookDao {
 }
 
 @Dao
+interface ReadingProgressDao {
+    @Query("SELECT * FROM reading_progress WHERE bookId = :bookId")
+    suspend fun get(bookId: String): ReadingProgressEntity?
+
+    @Upsert
+    suspend fun upsert(progress: ReadingProgressEntity)
+}
+
+@Dao
 interface BookLocationDao {
     @Query("SELECT uri FROM book_location WHERE bookId = :bookId")
     suspend fun urisOf(bookId: String): List<String>

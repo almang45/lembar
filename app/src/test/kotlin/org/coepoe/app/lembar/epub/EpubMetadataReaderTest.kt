@@ -3,9 +3,11 @@ package org.coepoe.app.lembar.epub
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract.Document
 import kotlinx.coroutines.runBlocking
 import org.coepoe.app.lembar.book.localBookIdentity
 import org.junit.Assert.assertArrayEquals
@@ -206,7 +208,20 @@ internal class FolderProvider : ContentProvider() {
         selection: String?,
         selectionArgs: Array<String>?,
         sortOrder: String?,
-    ): Cursor? = null
+    ): Cursor? {
+        val file = File(root, checkNotNull(uri.lastPathSegment)).takeIf { it.exists() } ?: return null
+        return MatrixCursor(checkNotNull(projection)).apply {
+            addRow(
+                projection.map {
+                    when (it) {
+                        Document.COLUMN_SIZE -> file.length()
+                        Document.COLUMN_LAST_MODIFIED -> file.lastModified()
+                        else -> null
+                    }
+                },
+            )
+        }
+    }
 
     override fun insert(
         uri: Uri,
@@ -262,6 +277,9 @@ internal fun epub(
     itemAttributes: String = "",
     padding: Map<String, Int> = emptyMap(),
     coverFirst: Boolean = false,
+    version: String = "3.0",
+    spineAttributes: String = "",
+    body: String = "<p>x</p>",
 ): ByteArray {
     val names = listOf("cover.xhtml") + (1..chapters).map { "chapter_%05d.xhtml".format(it) }
     val items =
@@ -269,14 +287,14 @@ internal fun epub(
     val spine =
         names.joinToString("") { """<itemref idref="$it"${if (it == "cover.xhtml") " linear=\"no\"" else ""}/>""" }
     val opf =
-        """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+        """<package xmlns="http://www.idpf.org/2007/opf" version="$version" unique-identifier="uid">
         <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">$metadata</metadata>
         <manifest><item id="img" href="cover.png" media-type="image/png" properties="cover-image"/>$items</manifest>
-        <spine>$spine</spine></package>"""
+        <spine $spineAttributes>$spine</spine></package>"""
     val container =
         """<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>
         <rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"""
-    val page = """<html xmlns="http://www.w3.org/1999/xhtml"><body><p>x</p></body></html>"""
+    val page = """<html xmlns="http://www.w3.org/1999/xhtml"><body>$body</body></html>"""
     val texts = mapOf("mimetype" to "application/epub+zip", "META-INF/container.xml" to container, "content.opf" to opf)
     return ByteArrayOutputStream()
         .also { out ->

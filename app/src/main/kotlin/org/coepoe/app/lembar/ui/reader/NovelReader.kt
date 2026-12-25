@@ -53,14 +53,14 @@ private val WRAP_LONG_WORDS = RsProperties(overrides = mapOf("overflow-wrap" to 
 
 /**
  * The pages of [publication], and the only place that knows Readium's navigator. A chapter scrolls, and a
- * swipe to the side opens the start of the next or previous one. [initialLocator] counts only when the
+ * swipe to the side opens the start of the next or previous one. [initialLocator] is asked only when the
  * navigator is created; null is the beginning.
  */
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
 fun NovelReader(
     publication: Publication,
-    initialLocator: Locator?,
+    initialLocator: () -> Locator?,
     onLocatorChanged: (Locator) -> Unit,
     onCenterTap: () -> Unit,
     onAccessLost: () -> Unit,
@@ -76,7 +76,7 @@ fun NovelReader(
         DisposableEffect(fragments) {
             fragments.fragmentFactory =
                 EpubNavigatorFactory(publication).createFragmentFactory(
-                    initialLocator = initialLocator,
+                    initialLocator = initialLocator(),
                     initialPreferences = EpubPreferences(scroll = true),
                     listener = NavigatorListener(onAccessLost = { currentOnAccessLost() }),
                     configuration =
