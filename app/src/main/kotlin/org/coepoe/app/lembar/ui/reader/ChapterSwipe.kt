@@ -1,9 +1,49 @@
 package org.coepoe.app.lembar.ui.reader
 
+import android.graphics.PointF
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import org.readium.r2.navigator.input.DragEvent
-import org.readium.r2.navigator.input.InputListener
 import org.readium.r2.shared.ExperimentalReadiumApi
 import kotlin.math.abs
+
+private val MIN_SWIPE = 64.dp
+
+/**
+ * Watches the finger before the page gets it and consumes nothing. Not Readium's drag events: they come from a script
+ * in the page, which a chapter that cannot be loaded does not have.
+ */
+@OptIn(ExperimentalReadiumApi::class)
+internal fun Modifier.chapterSwipe(
+    canPan: (direction: Int) -> Boolean,
+    onSwipe: (direction: Int) -> Unit,
+) = pointerInput(Unit) {
+    val swipe = ChapterSwipe(MIN_SWIPE.toPx(), canPan, onSwipe)
+    awaitEachGesture {
+        val start = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position
+
+        fun send(
+            type: DragEvent.Type,
+            position: Offset,
+        ) {
+            val offset = position - start
+            swipe.onDrag(DragEvent(type, PointF(start.x, start.y), PointF(offset.x, offset.y)))
+        }
+        send(DragEvent.Type.Start, start)
+        var change: PointerInputChange?
+        do {
+            // A second finger ends the swipe. So does a cancel, as from the back gesture: Compose sends a consumed up.
+            change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull()?.takeUnless { it.isConsumed }
+            if (change != null) send(if (change.pressed) DragEvent.Type.Move else DragEvent.Type.End, change.position)
+        } while (change?.pressed == true)
+    }
+}
 
 /**
  * Tells a clearly horizontal swipe from a slanted scroll, which Readium's own page turns while scrolling do not.
@@ -15,11 +55,11 @@ internal class ChapterSwipe(
     private val minDistance: Float,
     private val canPan: (direction: Int) -> Boolean,
     private val onSwipe: (direction: Int) -> Unit,
-) : InputListener {
+) {
     private var pans = emptySet<Int>()
     private var height = 0f
 
-    override fun onDrag(event: DragEvent): Boolean {
+    fun onDrag(event: DragEvent) {
         if (event.type == DragEvent.Type.Start) {
             // Asked now, as the page may have reached its edge by the end of this drag.
             pans = setOf(-1, 1).filterTo(mutableSetOf(), canPan)
@@ -31,6 +71,26 @@ internal class ChapterSwipe(
         val direction = if (event.offset.x < 0) 1 else -1
         val horizontal = width >= minDistance && width > 2 * height
         if (event.type == DragEvent.Type.End && horizontal && direction !in pans) onSwipe(direction)
-        return false
+    }
+}
+
+/** Counts from the chapter asked for last, as the navigator reports it late, or never when it cannot be loaded. */
+internal class ChapterSteps {
+    private var reported: Int? = null
+    private var requested: Int? = null
+
+    fun onReported(chapter: Int?) {
+        // The same one again is a late report from before the request.
+        if (chapter != reported) requested = null
+        reported = chapter
+    }
+
+    fun step(
+        by: Int,
+        chapters: Int,
+    ): Int? {
+        val target = (requested ?: reported)?.plus(by)?.takeIf { it in 0 until chapters }
+        if (target != null) requested = target
+        return target
     }
 }

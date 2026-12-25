@@ -2,6 +2,7 @@ package org.coepoe.app.lembar.ui
 
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -12,12 +13,17 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextRange
+import androidx.core.view.allViews
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ActivityScenario
@@ -43,6 +49,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.pager.R2ViewPager
+import org.readium.r2.shared.InternalReadiumApi
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -169,16 +177,53 @@ class LibraryScreensTest {
         }
     }
 
-    @Test
-    fun `rotating an open book leaves one navigator that scrolls`() {
+    private fun addBook() {
         val files = folder.root
-        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 2, cover = null))
+        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 4, cover = null))
         Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = files
         withDatabase { db ->
             db.sourceDao().insert(SourceEntity("s1", SourceKind.LOCAL_TREE, "Folder", "content://tree/1"))
             db.bookDao().insert(BookEntity("b1", "epub:1", BookType.NOVEL, BookFormat.EPUB, "Alpha", addedAt = 1))
             db.bookLocationDao().upsert(BookLocationEntity("l1", "b1", "s1", "content://org.example.files/book.epub"))
         }
+    }
+
+    @OptIn(InternalReadiumApi::class)
+    @Test
+    fun `swipes pass chapters that do not load`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+
+            // Robolectric loads no page, so Readium has no script there and reports no chapter.
+            fun awaitChapter(index: Int) =
+                compose.waitUntil(TIMEOUT_MS) {
+                    var current: Int? = null
+                    scenario.onActivity { activity ->
+                        val views = activity.window.decorView.allViews
+                        current = views.filterIsInstance<R2ViewPager>().firstOrNull()?.currentItem
+                    }
+                    current == index
+                }
+            awaitChapter(0)
+            compose.onRoot().performTouchInput {
+                down(centerRight - Offset(20f, 0f))
+                moveTo(centerLeft)
+                cancel()
+            }
+            compose.onRoot().performTouchInput { swipeLeft() }
+            awaitChapter(1)
+            compose.onRoot().performTouchInput { swipeLeft() }
+            awaitChapter(2)
+            compose.onRoot().performTouchInput { swipeRight() }
+            awaitChapter(1)
+        }
+    }
+
+    @Test
+    fun `rotating an open book leaves one navigator that scrolls`() {
+        addBook()
 
         fun awaitOneNavigator(scenario: ActivityScenario<MainActivity>) =
             compose.waitUntil(TIMEOUT_MS) {

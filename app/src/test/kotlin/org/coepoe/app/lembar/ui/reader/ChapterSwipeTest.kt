@@ -2,6 +2,7 @@ package org.coepoe.app.lembar.ui.reader
 
 import android.graphics.PointF
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.readium.r2.navigator.input.DragEvent
@@ -54,5 +55,21 @@ class ChapterSwipeTest {
         assertEquals(listOf(-1), drag(150f to 0f))
         pans.clear()
         assertEquals(listOf(1), drag(-150f to 0f))
+    }
+
+    @Test
+    fun `quick swipes count from the chapter asked for`() {
+        val steps = ChapterSteps()
+        assertNull(steps.step(1, chapters = 10))
+        steps.onReported(5)
+        assertEquals(6, steps.step(1, chapters = 10))
+        steps.onReported(5)
+        assertEquals(5, steps.step(-1, chapters = 10))
+        assertEquals(6, steps.step(1, chapters = 10))
+        steps.onReported(6)
+        // A link in the text.
+        steps.onReported(9)
+        assertNull(steps.step(1, chapters = 10))
+        assertEquals(8, steps.step(-1, chapters = 10))
     }
 }
