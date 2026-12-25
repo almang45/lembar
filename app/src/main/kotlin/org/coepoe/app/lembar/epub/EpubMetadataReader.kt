@@ -65,7 +65,7 @@ class EpubMetadataReader
         private val retriever =
             AssetRetriever(
                 DefaultResourceFactory(resolver, OfflineHttpClient),
-                BoundedZipOpener,
+                BoundedZipOpener(),
                 DefaultFormatSniffer(),
             )
         private val opener = PublicationOpener(EpubParser(OfflineHttpClient))
@@ -149,8 +149,8 @@ private fun Metadata.toEpubMetadata() =
 
 private fun String?.trimToNull(): String? = this?.trim()?.ifEmpty { null }
 
-/** An EPUB may point at remote resources; scanning a book must never touch the network. */
-private object OfflineHttpClient : HttpClient {
+/** An EPUB may point at remote resources; scanning or reading a book must never touch the network. */
+internal object OfflineHttpClient : HttpClient {
     override suspend fun stream(request: HttpRequest): HttpTry<HttpStreamResponse> =
-        Try.failure(HttpError.IO(IOException("Network access is disabled while scanning")))
+        Try.failure(HttpError.IO(IOException("Network access is disabled for books")))
 }

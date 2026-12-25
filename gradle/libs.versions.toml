@@ -19,6 +19,7 @@ readium = "3.4.0"
 # 3.7 needs Kotlin 2.5.
 coil = "3.6.3"
 exifinterface = "1.4.2"
+fragmentCompose = "1.9.2"
 desugarJdkLibs = "2.1.5"
 junit = "4.13.2"
 robolectric = "4.18.1"
@@ -50,6 +51,8 @@ androidx-work-runtime = { group = "androidx.work", name = "work-runtime", versio
 androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "work" }
 readium-shared = { group = "org.readium.kotlin-toolkit", name = "readium-shared", version.ref = "readium" }
 readium-streamer = { group = "org.readium.kotlin-toolkit", name = "readium-streamer", version.ref = "readium" }
+readium-navigator = { group = "org.readium.kotlin-toolkit", name = "readium-navigator", version.ref = "readium" }
+androidx-fragment-compose = { group = "androidx.fragment", name = "fragment-compose", version.ref = "fragmentCompose" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }

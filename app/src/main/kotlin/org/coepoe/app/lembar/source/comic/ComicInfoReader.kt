@@ -31,7 +31,7 @@ class ComicInfoReader
             withContext(Dispatchers.IO) {
                 UncachedContent(uri, resolver).use { content ->
                     val archive =
-                        BoundedZipOpener.sniffOpen(content).getOrElse { throw IOException(it.classNames()) }.container
+                        BoundedZipOpener().sniffOpen(content).getOrElse { throw IOException(it.classNames()) }.container
                     val url = archive.entries.firstOrNull { it.path.equals("ComicInfo.xml", ignoreCase = true) }
                     url?.let { archive[it] }?.read()?.orNullIfDamaged("ComicInfo.xml")
                 }

@@ -21,6 +21,7 @@ import org.readium.r2.shared.util.getOrElse
 import org.readium.r2.shared.util.resource.Resource
 import org.readium.r2.shared.util.zip.ZipArchiveOpener
 import timber.log.Timber
+import java.io.FileNotFoundException
 import java.io.IOException
 
 // Some 10,000 chapters. Parsed, a file of many tiny elements takes far more memory than its size.
@@ -44,6 +45,11 @@ internal class UncachedContent private constructor(
     override suspend fun read(range: LongRange?): Try<ByteArray, ReadError> =
         try {
             content.read(range)
+        } catch (e: FileNotFoundException) {
+            Try.failure(ReadError.Access(ContentResolverError.FileNotFound(e)))
+        } catch (e: IllegalArgumentException) {
+            // DocumentsProvider's answer for a document that was deleted or renamed.
+            Try.failure(ReadError.Access(ContentResolverError.FileNotFound(e)))
         } catch (e: IOException) {
             Try.failure(ReadError.Access(ContentResolverError.IO(e)))
         } catch (e: SecurityException) {
@@ -52,10 +58,12 @@ internal class UncachedContent private constructor(
 }
 
 /**
- * Opens ZIP files whose entries fail to load whole past [MAX_WHOLE_ENTRY_BYTES]. Readium loads the files that
+ * Opens ZIP files whose entries fail to load whole past [maxWholeEntryBytes]. Readium loads the files that
  * describe a book (container.xml, OPF, table of contents) that way, so a zip bomb there cannot exhaust the memory.
  */
-internal object BoundedZipOpener : ArchiveOpener {
+internal class BoundedZipOpener(
+    private val maxWholeEntryBytes: Long = MAX_WHOLE_ENTRY_BYTES,
+) : ArchiveOpener {
     private val opener = ZipArchiveOpener()
 
     override suspend fun open(
@@ -66,20 +74,23 @@ internal object BoundedZipOpener : ArchiveOpener {
     override suspend fun sniffOpen(source: Readable): Try<ContainerAsset, ArchiveOpener.SniffOpenError> =
         opener.sniffOpen(source).map(::bounded)
 
-    private fun bounded(asset: ContainerAsset) = ContainerAsset(asset.format, BoundedContainer(asset.container))
+    private fun bounded(asset: ContainerAsset) =
+        ContainerAsset(asset.format, BoundedContainer(asset.container, maxWholeEntryBytes))
 }
 
 private class BoundedContainer(
     private val container: Container<Resource>,
+    private val maxWholeEntryBytes: Long,
 ) : Container<Resource> by container {
-    override fun get(url: Url): Resource? = container[url]?.let(::BoundedResource)
+    override fun get(url: Url): Resource? = container[url]?.let { BoundedResource(it, maxWholeEntryBytes) }
 }
 
 private class BoundedResource(
     private val resource: Resource,
+    private val maxWholeEntryBytes: Long,
 ) : Resource by resource {
     override suspend fun read(range: LongRange?): Try<ByteArray, ReadError> =
-        if (range == null) resource.readAtMost(MAX_WHOLE_ENTRY_BYTES) else resource.read(range)
+        if (range == null) resource.readAtMost(maxWholeEntryBytes) else resource.read(range)
 }
 
 /** The whole content, or an error when it is larger than [maxBytes]. */

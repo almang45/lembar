@@ -1,10 +1,12 @@
 package org.coepoe.app.lembar
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
+import androidx.fragment.app.FragmentActivity
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -15,6 +17,7 @@ import org.coepoe.app.lembar.ui.BookRoute
 import org.coepoe.app.lembar.ui.EditBookRoute
 import org.coepoe.app.lembar.ui.HomeRoute
 import org.coepoe.app.lembar.ui.LibraryRoute
+import org.coepoe.app.lembar.ui.ReaderRoute
 import org.coepoe.app.lembar.ui.SeriesRoute
 import org.coepoe.app.lembar.ui.SourcesRoute
 import org.coepoe.app.lembar.ui.detail.BookScreen
@@ -22,12 +25,14 @@ import org.coepoe.app.lembar.ui.detail.EditBookScreen
 import org.coepoe.app.lembar.ui.detail.SeriesScreen
 import org.coepoe.app.lembar.ui.home.HomeScreen
 import org.coepoe.app.lembar.ui.library.LibraryScreen
+import org.coepoe.app.lembar.ui.reader.ReaderScreen
+import org.coepoe.app.lembar.ui.reader.onCreateWithoutNavigators
 import org.coepoe.app.lembar.ui.sources.SourcesScreen
 import org.coepoe.app.lembar.ui.theme.LembarTheme
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     @Inject
     lateinit var scans: ScanScheduler
 
@@ -37,7 +42,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        supportFragmentManager.onCreateWithoutNavigators { super.onCreate(savedInstanceState) }
         enableEdgeToEdge()
         setContent {
             LembarTheme {
@@ -52,7 +57,17 @@ class MainActivity : ComponentActivity() {
 private fun LembarNavHost(navController: NavHostController) {
     fun open(route: Any) = navController.navigate(route) { launchSingleTop = true }
 
-    NavHost(navController = navController, startDestination = HomeRoute) {
+    NavHost(
+        navController = navController,
+        startDestination = HomeRoute,
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { ExitTransition.None },
+        // The back gesture has its own defaults, which do not follow the ones above.
+        predictivePopEnterTransition = { EnterTransition.None },
+        predictivePopExitTransition = { ExitTransition.None },
+    ) {
         composable<HomeRoute> {
             HomeScreen(
                 onOpenBook = { open(BookRoute(it)) },
@@ -70,7 +85,17 @@ private fun LembarNavHost(navController: NavHostController) {
             BookScreen(
                 onBack = { navController.popBackStack<BookRoute>(inclusive = true) },
                 onEdit = { open(EditBookRoute(it)) },
+                onRead = { id, title -> open(ReaderRoute(id, title)) },
                 onOpenSeries = { id, name -> open(SeriesRoute(id, name)) },
+            )
+        }
+        composable<ReaderRoute> {
+            ReaderScreen(
+                onBack = { navController.popBackStack<ReaderRoute>(inclusive = true) },
+                // Back from the sources leads to the book, where reading starts anew.
+                onOpenSources = {
+                    navController.navigate(SourcesRoute) { popUpTo<ReaderRoute> { inclusive = true } }
+                },
             )
         }
         composable<EditBookRoute> {

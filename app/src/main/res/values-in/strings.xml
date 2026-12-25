@@ -47,6 +47,10 @@
     <string name="book_title">Detail buku</string>
     <string name="book_status_format">%1$s · %2$s</string>
     <string name="book_series">Seri: %1$s</string>
+    <string name="read">Baca</string>
+    <string name="reader_progress">%1$d%%</string>
+    <string name="reader_error">Buku tidak bisa dibuka: file hilang atau rusak, atau izin foldernya dicabut.</string>
+    <string name="reader_open_sources">Buka sumber</string>
     <string name="edit">Edit</string>
     <string name="edit_named">Edit %1$s</string>
     <string name="edit_title">Edit detail</string>

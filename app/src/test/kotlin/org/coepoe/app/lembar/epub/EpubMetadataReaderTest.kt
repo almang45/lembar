@@ -27,6 +27,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -179,14 +180,21 @@ class EpubMetadataReaderTest {
     }
 }
 
-private class FolderProvider : ContentProvider() {
+/** Serves the files in [root], or throws [failure]; [opened] lets a test see whether they were closed. */
+internal class FolderProvider : ContentProvider() {
     lateinit var root: File
+    val opened = CopyOnWriteArrayList<ParcelFileDescriptor>()
+    var failure: Exception? = null
 
     override fun openFile(
         uri: Uri,
         mode: String,
-    ): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(File(root, checkNotNull(uri.lastPathSegment)), ParcelFileDescriptor.MODE_READ_ONLY)
+    ): ParcelFileDescriptor {
+        failure?.let { throw it }
+        return ParcelFileDescriptor
+            .open(File(root, checkNotNull(uri.lastPathSegment)), ParcelFileDescriptor.MODE_READ_ONLY)
+            .also(opened::add)
+    }
 
     override fun onCreate() = true
 
@@ -226,7 +234,7 @@ private fun understateCoverSize(epub: ByteArray): ByteArray {
     return epub
 }
 
-private const val METADATA = """<dc:identifier id="uid">$UUID</dc:identifier><dc:title>$TITLE</dc:title>"""
+internal const val METADATA = """<dc:identifier id="uid">$UUID</dc:identifier><dc:title>$TITLE</dc:title>"""
 
 private const val DETAILS =
     "<dc:creator>Author A</dc:creator><dc:creator>Author B</dc:creator>" +

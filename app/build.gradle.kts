@@ -143,6 +143,8 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation(libs.readium.shared)
     implementation(libs.readium.streamer)
+    implementation(libs.readium.navigator)
+    implementation(libs.androidx.fragment.compose)
     implementation(libs.coil.compose)
     implementation(libs.androidx.exifinterface)
     coreLibraryDesugaring(libs.desugar.jdk.libs)

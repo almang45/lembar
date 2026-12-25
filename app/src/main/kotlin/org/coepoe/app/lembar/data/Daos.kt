@@ -102,6 +102,13 @@ interface BookDao {
     @Update
     suspend fun update(book: BookEntity)
 
+    /** Leaves the other columns alone, so it cannot undo an edit or a running scan. */
+    @Query("UPDATE book SET lastOpenedAt = :time WHERE id = :id")
+    suspend fun setLastOpenedAt(
+        id: String,
+        time: Long,
+    )
+
     /**
      * Stores scanned metadata and returns the id to use for the book's location. A known identity keeps
      * its id and reading state, its cover when the scan found none, and its metadata and cover when locked.
@@ -153,6 +160,9 @@ interface BookDao {
 
 @Dao
 interface BookLocationDao {
+    @Query("SELECT uri FROM book_location WHERE bookId = :bookId")
+    suspend fun urisOf(bookId: String): List<String>
+
     @Query("SELECT * FROM book_location WHERE sourceId = :sourceId")
     suspend fun forSource(sourceId: String): List<BookLocationEntity>
 

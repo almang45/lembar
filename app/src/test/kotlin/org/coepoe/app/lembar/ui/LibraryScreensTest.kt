@@ -1,20 +1,29 @@
 package org.coepoe.app.lembar.ui
 
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedDispatcher
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextRange
+import androidx.core.view.allViews
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ActivityScenario
@@ -24,18 +33,30 @@ import org.coepoe.app.lembar.LembarApp
 import org.coepoe.app.lembar.MainActivity
 import org.coepoe.app.lembar.data.BookEntity
 import org.coepoe.app.lembar.data.BookFormat
+import org.coepoe.app.lembar.data.BookLocationEntity
 import org.coepoe.app.lembar.data.BookType
 import org.coepoe.app.lembar.data.LembarDatabase
+import org.coepoe.app.lembar.data.SourceEntity
+import org.coepoe.app.lembar.data.SourceKind
+import org.coepoe.app.lembar.epub.FolderProvider
+import org.coepoe.app.lembar.epub.METADATA
+import org.coepoe.app.lembar.epub.epub
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.pager.R2ViewPager
+import org.readium.r2.shared.InternalReadiumApi
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import timber.log.Timber
+import java.io.File
 
 private const val TIMEOUT_MS = 10_000L
 
@@ -46,6 +67,9 @@ private const val TIMEOUT_MS = 10_000L
 class LibraryScreensTest {
     @get:Rule
     val compose = createEmptyComposeRule()
+
+    @get:Rule
+    val folder = TemporaryFolder()
 
     // Robolectric does not run the startup provider that initializes WorkManager.
     @Before
@@ -115,6 +139,107 @@ class LibraryScreensTest {
 
         val book = withDatabase { db -> db.bookDao().get("Alpha") }
         assertEquals("Gamma" to true, book?.run { title to metadataLocked })
+    }
+
+    @Test
+    fun `back gesture can be cancelled or finished`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun swipeBack(end: OnBackPressedDispatcher.() -> Unit) {
+                val event = BackEventCompat(0f, 0f, 0.5f, BackEventCompat.EDGE_LEFT)
+                scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackStarted(event) }
+                compose.waitForIdle()
+                scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackProgressed(event) }
+                compose.waitForIdle()
+                scenario.onActivity { it.onBackPressedDispatcher.end() }
+                compose.waitForIdle()
+            }
+            click("Choose folders")
+            awaitText("Add folder")
+            swipeBack { dispatchOnBackCancelled() }
+            compose.onNodeWithText("Add folder").assertIsDisplayed()
+            compose.onNodeWithText("Choose folders").assertDoesNotExist()
+            swipeBack { onBackPressed() }
+            compose.onNodeWithText("Choose folders").assertIsDisplayed()
+            compose.onNodeWithText("Add folder").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `book that cannot be opened leads to the folders`() {
+        withDatabase { db ->
+            db.bookDao().insert(BookEntity("b1", "epub:1", BookType.NOVEL, BookFormat.EPUB, "Alpha", addedAt = 1))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Alpha")
+            click("Read")
+            click("Open sources")
+            awaitText("Add folder")
+        }
+    }
+
+    private fun addBook() {
+        val files = folder.root
+        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 4, cover = null))
+        Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = files
+        withDatabase { db ->
+            db.sourceDao().insert(SourceEntity("s1", SourceKind.LOCAL_TREE, "Folder", "content://tree/1"))
+            db.bookDao().insert(BookEntity("b1", "epub:1", BookType.NOVEL, BookFormat.EPUB, "Alpha", addedAt = 1))
+            db.bookLocationDao().upsert(BookLocationEntity("l1", "b1", "s1", "content://org.example.files/book.epub"))
+        }
+    }
+
+    @OptIn(InternalReadiumApi::class)
+    @Test
+    fun `swipes pass chapters that do not load`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+
+            // Robolectric loads no page, so Readium has no script there and reports no chapter.
+            fun awaitChapter(index: Int) =
+                compose.waitUntil(TIMEOUT_MS) {
+                    var current: Int? = null
+                    scenario.onActivity { activity ->
+                        val views = activity.window.decorView.allViews
+                        current = views.filterIsInstance<R2ViewPager>().firstOrNull()?.currentItem
+                    }
+                    current == index
+                }
+            awaitChapter(0)
+            compose.onRoot().performTouchInput {
+                down(centerRight - Offset(20f, 0f))
+                moveTo(centerLeft)
+                cancel()
+            }
+            compose.onRoot().performTouchInput { swipeLeft() }
+            awaitChapter(1)
+            compose.onRoot().performTouchInput { swipeLeft() }
+            awaitChapter(2)
+            compose.onRoot().performTouchInput { swipeRight() }
+            awaitChapter(1)
+        }
+    }
+
+    @Test
+    fun `rotating an open book leaves one navigator that scrolls`() {
+        addBook()
+
+        fun awaitOneNavigator(scenario: ActivityScenario<MainActivity>) =
+            compose.waitUntil(TIMEOUT_MS) {
+                var navigators = emptyList<EpubNavigatorFragment>()
+                scenario.onActivity { activity ->
+                    navigators = activity.supportFragmentManager.fragments.filterIsInstance<EpubNavigatorFragment>()
+                }
+                navigators.singleOrNull()?.let { it.isResumed && it.settings.value.scroll } == true
+            }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            awaitOneNavigator(scenario)
+            scenario.recreate()
+            awaitOneNavigator(scenario)
+        }
     }
 
     @Test

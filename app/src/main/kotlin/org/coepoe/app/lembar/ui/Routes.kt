@@ -16,6 +16,13 @@ data class BookRoute(
     val id: String,
 )
 
+/** [title] is the one to show: a book is not renamed while it is open. */
+@Serializable
+data class ReaderRoute(
+    val id: String,
+    val title: String,
+)
+
 @Serializable
 data class EditBookRoute(
     val id: String,

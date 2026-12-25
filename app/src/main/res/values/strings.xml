@@ -47,6 +47,10 @@
     <string name="book_title">Book details</string>
     <string name="book_status_format">%1$s · %2$s</string>
     <string name="book_series">Series: %1$s</string>
+    <string name="read">Read</string>
+    <string name="reader_progress">%1$d%%</string>
+    <string name="reader_error">This book cannot be opened: the file is gone or damaged, or access to its folder was revoked.</string>
+    <string name="reader_open_sources">Open sources</string>
     <string name="edit">Edit</string>
     <string name="edit_named">Edit %1$s</string>
     <string name="edit_title">Edit details</string>

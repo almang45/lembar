@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -27,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.coepoe.app.lembar.R
 import org.coepoe.app.lembar.cover.BookCover
 import org.coepoe.app.lembar.data.BookDetails
+import org.coepoe.app.lembar.data.BookFormat
 import org.coepoe.app.lembar.ui.common.LembarTopBar
 import org.coepoe.app.lembar.ui.common.label
 import org.coepoe.app.lembar.ui.common.seriesLabel
@@ -35,6 +37,7 @@ import org.coepoe.app.lembar.ui.common.seriesLabel
 fun BookScreen(
     onBack: () -> Unit,
     onEdit: (id: String) -> Unit,
+    onRead: (id: String, title: String) -> Unit,
     onOpenSeries: (id: String, name: String) -> Unit,
     viewModel: BookViewModel = hiltViewModel(),
 ) {
@@ -47,7 +50,7 @@ fun BookScreen(
             }
         },
     ) { padding ->
-        details?.let { Details(it, onOpenSeries, Modifier.padding(padding)) }
+        details?.let { Details(it, onRead, onOpenSeries, Modifier.padding(padding)) }
     }
 }
 
@@ -65,6 +68,7 @@ private fun EditButton(
 @Composable
 private fun Details(
     details: BookDetails,
+    onRead: (id: String, title: String) -> Unit,
     onOpenSeries: (id: String, name: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -80,6 +84,10 @@ private fun Details(
                 book.authors?.let { Text(it) }
                 Text(stringResource(R.string.book_status_format, stringResource(book.status.label()), book.format.name))
             }
+        }
+        // Comics get their reader in F3.
+        if (book.format == BookFormat.EPUB) {
+            Button(onClick = { onRead(book.id, book.title) }) { Text(stringResource(R.string.read)) }
         }
         if (book.seriesId != null && details.seriesName != null) {
             TextButton(onClick = { onOpenSeries(book.seriesId, details.seriesName) }) {
