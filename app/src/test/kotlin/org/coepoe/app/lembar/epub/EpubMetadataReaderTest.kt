@@ -187,6 +187,7 @@ internal class FolderProvider : ContentProvider() {
     lateinit var root: File
     val opened = CopyOnWriteArrayList<ParcelFileDescriptor>()
     var failure: Exception? = null
+    val queried = CopyOnWriteArrayList<Uri>()
 
     override fun openFile(
         uri: Uri,
@@ -209,6 +210,7 @@ internal class FolderProvider : ContentProvider() {
         selectionArgs: Array<String>?,
         sortOrder: String?,
     ): Cursor? {
+        queried += uri
         val file = File(root, checkNotNull(uri.lastPathSegment)).takeIf { it.exists() } ?: return null
         return MatrixCursor(checkNotNull(projection)).apply {
             addRow(

@@ -32,6 +32,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -294,7 +295,7 @@ class ReaderViewModelTest {
         }
 
     @Test
-    fun `file removed under the reader ends in an error and keeps the position`() =
+    fun `file that is broken on resume opens at the same position once it is intact`() =
         runBlocking {
             writeBook(epub(METADATA, chapters = 2, cover = null))
             insertBook("$FILES/book.epub")
@@ -302,13 +303,43 @@ class ReaderViewModelTest {
             viewModel.opened()
             val position = locator("chapter_00002.xhtml")
             viewModel.onLocatorChanged(position)
-            viewModel.onPause()
 
-            File(folder.root, "book.epub").delete()
+            writeBook("half a file".toByteArray())
             viewModel.onResume()
-
             withTimeout(TIMEOUT_MS) { viewModel.state.first { it == ReaderState.Failed } }
-            awaitSaved(position)
+
+            writeBook(epub(METADATA, chapters = 2, cover = null))
+            viewModel.onResume()
+            withTimeout(TIMEOUT_MS) { viewModel.state.first { it is ReaderState.Ready } }
+            assertEquals(position, viewModel.locator.value)
+        }
+
+    @Test
+    fun `provider that does not answer leaves the book open, lost access is tried again`() =
+        runBlocking {
+            writeBook(epub(METADATA, chapters = 2, cover = null))
+            insertBook("$FILES/book.epub")
+            val viewModel = viewModel()
+            val first = viewModel.opened()
+            val position = locator("chapter_00002.xhtml")
+            viewModel.onLocatorChanged(position)
+
+            val file = File(folder.root, "book.epub")
+            val away = File(folder.root, "away.epub")
+            assertTrue(file.renameTo(away))
+            provider.queried.clear()
+            viewModel.onResume()
+            withTimeout(TIMEOUT_MS) { while (provider.queried.isEmpty()) delay(10) }
+            // Time to close the book, which must not happen.
+            delay(200)
+            assertSame(first, viewModel.state.value)
+
+            // The file comes back unchanged, but a page was asked for in between.
+            viewModel.onAccessLost()
+            assertTrue(away.renameTo(file))
+            viewModel.onResume()
+            withTimeout(TIMEOUT_MS) { viewModel.state.first { it is ReaderState.Ready } }
+            assertEquals(position, viewModel.locator.value)
         }
 
     private companion object {

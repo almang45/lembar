@@ -52,7 +52,10 @@ private class OpenBook(
     val uri: Uri,
     val stamp: FileStamp?,
     val publication: Publication,
-)
+) {
+    /** A missing stamp says nothing: the provider may only be busy, and the open book still works. */
+    fun isReplaced(now: FileStamp?) = stamp != null && now != null && now != stamp
+}
 
 /**
  * Holds the open book across a rotation and stores where the reader is. After process death, or when the file has
@@ -102,7 +105,7 @@ class ReaderViewModel
             if (_state.value is ReaderState.Ready) _locator.value = locator
         }
 
-        /** Opens the book again if its file changed in the meantime. */
+        /** Opens the book again if its file changed in the meantime, or if it failed before. */
         fun onResume() {
             resumes.trySend(Unit)
         }
@@ -123,19 +126,30 @@ class ReaderViewModel
             while (true) {
                 val book = open()
                 if (book == null) {
+                    // The screen resumes while the book opens; only a later resume is worth another try.
+                    resumes.tryReceive()
                     _state.value = ReaderState.Failed
-                    return
-                }
-                try {
-                    // Without it the book is only missing under Continue reading.
-                    orNull("marking the book as opened") { books.setLastOpenedAt(route.id, System.currentTimeMillis()) }
-                    _locator.value = _locator.value?.let { book.publication.closestTo(it) }
-                    _state.value = ReaderState.Ready(book.publication)
-                    do resumes.receive() while (folders.findStamp(book.uri) == book.stamp)
+                    resumes.receive()
                     _state.value = ReaderState.Opening
-                } finally {
-                    book.publication.close()
+                } else {
+                    show(book)
                 }
+            }
+        }
+
+        /** Returns when the book has to be opened again. */
+        private suspend fun show(book: OpenBook) {
+            try {
+                // Without it the book is only missing under Continue reading.
+                orNull("marking the book as opened") { books.setLastOpenedAt(route.id, System.currentTimeMillis()) }
+                _locator.value = _locator.value?.let { book.publication.closestTo(it) }
+                _state.value = ReaderState.Ready(book.publication)
+                do {
+                    resumes.receive()
+                } while (_state.value is ReaderState.Ready && !book.isReplaced(folders.findStamp(book.uri)))
+                _state.value = ReaderState.Opening
+            } finally {
+                book.publication.close()
             }
         }
 
