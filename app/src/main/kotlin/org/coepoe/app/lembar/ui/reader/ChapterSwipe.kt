@@ -29,9 +29,8 @@ internal class ChapterSwipe(
         height = maxOf(height, abs(event.offset.y))
         val width = abs(event.offset.x)
         val direction = if (event.offset.x < 0) 1 else -1
-        if (event.type == DragEvent.Type.End && width >= minDistance && width > 2 * height && direction !in pans) {
-            onSwipe(direction)
-        }
+        val horizontal = width >= minDistance && width > 2 * height
+        if (event.type == DragEvent.Type.End && horizontal && direction !in pans) onSwipe(direction)
         return false
     }
 }
