@@ -1,5 +1,7 @@
 package org.coepoe.app.lembar.ui.reader
 
+import android.graphics.Rect
+import android.webkit.WebView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -8,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.core.view.allViews
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commitNow
 import androidx.fragment.compose.AndroidFragment
@@ -21,24 +24,32 @@ import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.epub.css.RsProperties
 import org.readium.r2.navigator.input.InputListener
 import org.readium.r2.navigator.input.TapEvent
+import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.navigator.util.DirectionalNavigationAdapter
 import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Layout
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.indexOfFirstWithHref
 import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.content.ContentResolverError
 import org.readium.r2.shared.util.data.ReadError
 import timber.log.Timber
 
-/** Set on the root of every chapter and inherited: a long line of "=====" would run into the next page. */
+private const val MIN_SWIPE_DP = 64
+
+/**
+ * Set on the root of every chapter and inherited: a long line of "=====" would run into the next page.
+ * Not "anywhere", which also squeezes the columns of a table to one letter.
+ */
 @OptIn(ExperimentalReadiumApi::class)
-private val WRAP_LONG_WORDS = RsProperties(overrides = mapOf("overflow-wrap" to "anywhere"))
+private val WRAP_LONG_WORDS = RsProperties(overrides = mapOf("overflow-wrap" to "break-word"))
 
 /**
  * The pages of [publication], and the only place that knows Readium's navigator. A chapter scrolls, and a
- * swipe to the side opens the next one. [initialLocator] counts only when the navigator is created; null is the
- * beginning.
+ * swipe to the side opens the start of the next or previous one. [initialLocator] counts only when the
+ * navigator is created; null is the beginning.
  */
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
@@ -63,7 +74,12 @@ fun NovelReader(
                     initialLocator = initialLocator,
                     initialPreferences = EpubPreferences(scroll = true),
                     listener = NavigatorListener(onAccessLost = { currentOnAccessLost() }),
-                    configuration = EpubNavigatorFragment.Configuration(readiumCssRsProperties = WRAP_LONG_WORDS),
+                    configuration =
+                        EpubNavigatorFragment.Configuration(
+                            readiumCssRsProperties = WRAP_LONG_WORDS,
+                            // ChapterSwipe does it: Readium takes a slanted scroll for a swipe.
+                            disablePageTurnsWhileScrolling = true,
+                        ),
                 )
             onDispose { fragments.fragmentFactory = EpubNavigatorFragment.createDummyFactory() }
         }
@@ -82,9 +98,39 @@ fun NovelReader(
                     }
                 },
             )
+            // Pages with a fixed layout do not scroll, and Readium turns them itself.
+            if (publication.metadata.layout != Layout.FIXED) {
+                navigator.addInputListener(
+                    ChapterSwipe(
+                        minDistance = MIN_SWIPE_DP * navigator.resources.displayMetrics.density,
+                        canPan = navigator::canPan,
+                        onSwipe = { navigator.lifecycleScope.launch { navigator.openChapter(publication, it) } },
+                    ),
+                )
+            }
             navigator.lifecycleScope.launch { navigator.currentLocator.collect { currentOnLocatorChanged(it) } }
         }
     }
+}
+
+/** The neighbouring chapters are loaded as well, but not on the screen. */
+@OptIn(ExperimentalReadiumApi::class)
+private fun EpubNavigatorFragment.canPan(direction: Int) =
+    publicationView.allViews.any {
+        it is WebView && it.getGlobalVisibleRect(Rect()) && it.canScrollHorizontally(direction)
+    }
+
+@OptIn(ExperimentalReadiumApi::class)
+private suspend fun EpubNavigatorFragment.openChapter(
+    publication: Publication,
+    direction: Int,
+) {
+    // The finger is on the selection, not on the page.
+    if (currentSelection() != null) return
+    val step = if (overflow.value.readingProgression == ReadingProgression.RTL) -direction else direction
+    val chapters = publication.readingOrder
+    val current = chapters.indexOfFirstWithHref(currentLocator.value.href) ?: return
+    chapters.getOrNull(current + step)?.let { go(it) }
 }
 
 @OptIn(ExperimentalReadiumApi::class)
