@@ -226,7 +226,7 @@ class ReaderViewModelTest {
     fun `position survives in every kind of epub`() =
         runBlocking {
             insertBook("$FILES/book.epub")
-            val body = "<p><ruby>x<rt>y</rt></ruby></p><img src=\"cover.png\" alt=\"\"/>"
+            val body = """<p><ruby>x<rt>y</rt></ruby></p><img src="cover.png" alt=""/>"""
             val books =
                 listOf(
                     epub(METADATA, chapters = 2, cover = null, version = "2.0"),
@@ -235,7 +235,7 @@ class ReaderViewModelTest {
                         METADATA,
                         chapters = 2,
                         cover = null,
-                        spineAttributes = "page-progression-direction=\"rtl\"",
+                        spineAttributes = """page-progression-direction="rtl"""",
                     ),
                 )
             books.forEachIndexed { index, bytes ->
