@@ -37,5 +37,8 @@ object DatabaseModule {
     fun bookLocationDao(db: LembarDatabase): BookLocationDao = db.bookLocationDao()
 
     @Provides
+    fun readingProgressDao(db: LembarDatabase): ReadingProgressDao = db.readingProgressDao()
+
+    @Provides
     fun libraryDao(db: LembarDatabase): LibraryDao = db.libraryDao()
 }

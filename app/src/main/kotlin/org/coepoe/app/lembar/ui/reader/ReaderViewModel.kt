@@ -1,5 +1,6 @@
 package org.coepoe.app.lembar.ui.reader
 
+import android.net.Uri
 import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -7,20 +8,34 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.coepoe.app.lembar.data.BookDao
 import org.coepoe.app.lembar.data.BookLocationDao
+import org.coepoe.app.lembar.data.ReadingProgressDao
+import org.coepoe.app.lembar.data.ReadingProgressEntity
 import org.coepoe.app.lembar.epub.EpubOpener
+import org.coepoe.app.lembar.source.FileStamp
+import org.coepoe.app.lembar.source.LocalFolders
 import org.coepoe.app.lembar.ui.ReaderRoute
+import org.json.JSONObject
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.services.locate
+import org.readium.r2.shared.publication.services.locateProgression
 import timber.log.Timber
 import javax.inject.Inject
+
+private const val SAVE_DELAY_MS = 2_000L
 
 sealed interface ReaderState {
     data object Opening : ReaderState
@@ -33,7 +48,19 @@ sealed interface ReaderState {
     ) : ReaderState
 }
 
-/** Holds the open book across a rotation; after process death it is opened again. */
+private class OpenBook(
+    val uri: Uri,
+    val stamp: FileStamp?,
+    val publication: Publication,
+) {
+    /** A missing stamp says nothing: the provider may only be busy, and the open book still works. */
+    fun isReplaced(now: FileStamp?) = stamp != null && now != null && now != stamp
+}
+
+/**
+ * Holds the open book across a rotation and stores where the reader is. After process death, or when the file has
+ * been replaced, the book is opened again at that place.
+ */
 @HiltViewModel
 class ReaderViewModel
     @Inject
@@ -41,6 +68,8 @@ class ReaderViewModel
         savedState: SavedStateHandle,
         private val books: BookDao,
         private val locations: BookLocationDao,
+        private val progress: ReadingProgressDao,
+        private val folders: LocalFolders,
         private val opener: EpubOpener,
     ) : ViewModel() {
         private val route = savedState.toRoute<ReaderRoute>()
@@ -52,17 +81,38 @@ class ReaderViewModel
 
         private val _locator = MutableStateFlow<Locator?>(null)
 
-        /** Where the reader is; null until the first page shows. */
+        /** Where the reader is; null at the beginning of a book that was never read. */
         val locator: StateFlow<Locator?> = _locator.asStateFlow()
+
+        @Volatile
+        private var saved: Locator? = null
+
+        private val resumes = Channel<Unit>(Channel.CONFLATED)
 
         init {
             // EpubOpener asks for IO.
             viewModelScope.launch(Dispatchers.IO) { hold() }
+            viewModelScope.launch {
+                _locator.collectLatest {
+                    delay(SAVE_DELAY_MS)
+                    save()
+                }
+            }
         }
 
-        // shortcut: kept in memory only, so a book starts at its beginning; #22 stores it.
         fun onLocatorChanged(locator: Locator) {
-            _locator.value = locator
+            // A late report from a navigator whose file was replaced must not undo the restored position.
+            if (_state.value is ReaderState.Ready) _locator.value = locator
+        }
+
+        /** Opens the book again if its file changed in the meantime, or if it failed before. */
+        fun onResume() {
+            resumes.trySend(Unit)
+        }
+
+        fun onPause() {
+            // The screen may be closing: the write starts at once and outlives this scope.
+            viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { withContext(NonCancellable) { save() } }
         }
 
         /** The pages can no longer be read, e.g. because the folder's grant was revoked. */
@@ -71,19 +121,66 @@ class ReaderViewModel
         }
 
         private suspend fun hold() {
-            val uris = orNull("finding the book") { locations.urisOf(route.id) }.orEmpty()
-            val publication = uris.firstNotNullOfOrNull { opener.open(it.toUri()) }
-            if (publication == null) {
-                _state.value = ReaderState.Failed
-                return
+            _locator.value = orNull("restoring the position") { findSaved() }
+            saved = _locator.value
+            while (true) {
+                val book = open()
+                if (book == null) {
+                    // The screen resumes while the book opens; only a later resume is worth another try.
+                    resumes.tryReceive()
+                    _state.value = ReaderState.Failed
+                    resumes.receive()
+                    _state.value = ReaderState.Opening
+                } else {
+                    show(book)
+                }
             }
+        }
+
+        /** Returns when the book has to be opened again. */
+        private suspend fun show(book: OpenBook) {
             try {
                 // Without it the book is only missing under Continue reading.
                 orNull("marking the book as opened") { books.setLastOpenedAt(route.id, System.currentTimeMillis()) }
-                _state.value = ReaderState.Ready(publication)
-                awaitCancellation()
+                _locator.value = _locator.value?.let { book.publication.closestTo(it) }
+                _state.value = ReaderState.Ready(book.publication)
+                do {
+                    resumes.receive()
+                } while (_state.value is ReaderState.Ready && !book.isReplaced(folders.findStamp(book.uri)))
+                _state.value = ReaderState.Opening
             } finally {
-                publication.close()
+                book.publication.close()
+            }
+        }
+
+        private suspend fun open(): OpenBook? =
+            orNull("finding the book") { locations.urisOf(route.id) }.orEmpty().firstNotNullOfOrNull {
+                val uri = it.toUri()
+                // Before opening: a file replaced in between is then opened once more, not missed.
+                val stamp = folders.findStamp(uri)
+                opener.open(uri)?.let { publication -> OpenBook(uri, stamp, publication) }
+            }
+
+        private suspend fun findSaved(): Locator? =
+            progress.get(route.id)?.locatorJson?.let { Locator.fromJSON(JSONObject(it)) }
+
+        /** The same place while its chapter still exists, else about as far into the book; null is the beginning. */
+        private suspend fun Publication.closestTo(locator: Locator): Locator? =
+            locate(locator) ?: locator.locations.totalProgression?.let { locateProgression(it) }
+
+        private suspend fun save() {
+            val locator = _locator.value
+            if (locator == null || locator == saved) return
+            orNull("saving the position") {
+                progress.upsert(
+                    ReadingProgressEntity(
+                        bookId = route.id,
+                        locatorJson = locator.toJSON().toString(),
+                        percent = locator.locations.totalProgression ?: 0.0,
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+                saved = locator
             }
         }
 

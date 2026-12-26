@@ -32,6 +32,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.coepoe.app.lembar.R
 import org.coepoe.app.lembar.ui.common.LembarTopBar
@@ -51,6 +52,10 @@ fun ReaderScreen(
     // Without pages there is nothing to tap that would bring the chrome back.
     val chromeVisible = chromeWanted || state !is ReaderState.Ready
 
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onResume()
+        onPauseOrDispose { viewModel.onPause() }
+    }
     if (!chromeVisible) HideSystemBars()
 
     Surface(Modifier.fillMaxSize()) {
@@ -67,7 +72,8 @@ fun ReaderScreen(
                 is ReaderState.Ready -> {
                     NovelReader(
                         publication = current.publication,
-                        initialLocator = locator,
+                        // Not the collected one, which may still be from before the book was opened again.
+                        initialLocator = { viewModel.locator.value },
                         onLocatorChanged = viewModel::onLocatorChanged,
                         onCenterTap = { chromeWanted = !chromeWanted },
                         onAccessLost = viewModel::onAccessLost,

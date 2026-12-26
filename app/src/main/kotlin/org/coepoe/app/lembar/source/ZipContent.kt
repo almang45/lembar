@@ -31,20 +31,41 @@ private const val MAX_WHOLE_ENTRY_BYTES = 2L * 1024 * 1024
  * Hides the content:// address from Readium, which otherwise serves a range of a ZIP entry declared under 5 MiB by
  * inflating all of it, and fails when the range ends past the entry.
  */
-internal class UncachedContent private constructor(
-    private val content: Resource,
-) : Resource by content {
-    constructor(
-        uri: Uri,
-        resolver: ContentResolver,
-    ) : this(ContentResource(uri, resolver))
+internal class UncachedContent(
+    private val uri: Uri,
+    private val resolver: ContentResolver,
+) : Resource {
+    private var content = ContentResource(uri, resolver)
 
     override val sourceUrl: AbsoluteUrl? = null
 
+    override suspend fun properties() = content.properties()
+
+    override suspend fun length() = readAgainIfBroken { it.length() }
+
+    override suspend fun read(range: LongRange?) = readAgainIfBroken { it.read(range) }
+
+    override fun close() = content.close()
+
+    private suspend fun <T> readAgainIfBroken(read: suspend (Resource) -> Try<T, ReadError>): Try<T, ReadError> {
+        val first = readOrReset(read)
+        // A missing file or grant does not come back that fast, a broken stream does.
+        val broken = (first.failureOrNull() as? ReadError.Access)?.cause is ContentResolverError.IO
+        return if (broken) readOrReset(read) else first
+    }
+
+    /** ContentResource keeps a stream that failed, which would then fail every later chapter too. */
+    private suspend fun <T> readOrReset(read: suspend (Resource) -> Try<T, ReadError>): Try<T, ReadError> =
+        catching { read(content) }.onFailure {
+            val failed = content
+            content = ContentResource(uri, resolver)
+            catching { Try.success(failed.close()) }
+        }
+
     // What the provider throws while opening escapes Readium, whose ZIP reader then calls the entry damaged.
-    override suspend fun read(range: LongRange?): Try<ByteArray, ReadError> =
+    private inline fun <T> catching(read: () -> Try<T, ReadError>): Try<T, ReadError> =
         try {
-            content.read(range)
+            read()
         } catch (e: FileNotFoundException) {
             Try.failure(ReadError.Access(ContentResolverError.FileNotFound(e)))
         } catch (e: IllegalArgumentException) {
