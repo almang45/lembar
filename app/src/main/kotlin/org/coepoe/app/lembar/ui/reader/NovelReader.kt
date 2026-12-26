@@ -57,7 +57,8 @@ private const val PAGE_TIMEOUT_MS = 300L
 private const val LAYOUT_TIMEOUT_MS = 1_000L
 private const val FRAME_MS = 16L
 
-private const val MAX_SCREENS_BELOW_TOP = 0.25
+/** Up to here, going to the block skips no more than the nearest page can. */
+private const val MAX_SCREENS_BELOW_TOP = 0.5
 
 /** Of a chapter: less than a line, unless it is a very long one. */
 private const val SAME_PLACE = 0.001

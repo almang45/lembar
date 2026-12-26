@@ -33,8 +33,8 @@ class BlockAtTopTest {
 
     @Test
     fun `block has to start near the top of the screen`() {
-        listOf("0", "-0.9", "0.25").forEach { assertEquals(it, true, isAtTop(it)) }
+        listOf("0", "-0.9", "0.5").forEach { assertEquals(it, true, isAtTop(it)) }
         // A whole chapter in one block, the paragraph after a table, and a page that fails.
-        listOf("-1", "-7.5", "0.3", "null", null).forEach { assertEquals(it, false, isAtTop(it)) }
+        listOf("-1", "-7.5", "0.6", "null", null).forEach { assertEquals(it, false, isAtTop(it)) }
     }
 }
