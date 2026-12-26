@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -26,7 +27,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
@@ -259,7 +259,7 @@ class LibraryScreensTest {
 
     @OptIn(InternalReadiumApi::class, ExperimentalReadiumApi::class)
     @Test
-    fun `pages keep the place, turn once per swipe and stay chosen`() {
+    fun `pages keep the place, stay chosen and do not skip a chapter that is loading`() {
         addBook()
         val json =
             """{"href":"chapter_00003.xhtml","type":"application/xhtml+xml","locations":{"progression":0.4}}"""
@@ -299,14 +299,14 @@ class LibraryScreensTest {
             compose.onAllNodesWithText("Alpha").onFirst().performClick()
             click("Read")
             scenario.awaitReader(scroll = false, chapter = 2)
-            // Too slow and short for Readium, but not for the swipe between scrolling chapters, which must be off here.
-            compose.onRoot().performTouchInput {
-                swipeRight(startX = centerX, endX = centerX + 90.dp.toPx(), durationMillis = 3_000)
-            }
+            // The page has not loaded: Readium must not skip it for a tap on the edge, which a swipe is to it as well,
+            // nor must the swipe between scrolling chapters.
+            compose.onRoot().performTouchInput { click(centerRight - Offset(20f, 0f)) }
+            compose.waitUntilDoesNotExist(hasText("Display"), TIMEOUT_MS)
+            compose.onRoot().performTouchInput { swipeRight() }
+            awaitText("Display")
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
             scenario.awaitReader(scroll = false, chapter = 2)
-            compose.onRoot().performTouchInput { swipeRight() }
-            scenario.awaitReader(scroll = false, chapter = 1)
         }
     }
 

@@ -93,6 +93,8 @@ fun ReaderScreen(
                             initialLocator = { viewModel.locator.value },
                             onLocatorChanged = viewModel::onLocatorChanged,
                             onCenterTap = { chromeWanted = !chromeWanted },
+                            // The bars cover the first and last lines of a page.
+                            onPageTurned = { chromeWanted = false },
                             onAccessLost = viewModel::onAccessLost,
                             // Readium itself only keeps clear of a cutout at the top and bottom.
                             modifier =

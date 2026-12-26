@@ -72,4 +72,13 @@ class ChapterSwipeTest {
         assertNull(steps.step(1, chapters = 10))
         assertEquals(8, steps.step(-1, chapters = 10))
     }
+
+    @Test
+    fun `chapter that never came is forgotten when the mode changes`() {
+        val steps = ChapterSteps()
+        steps.onReported(5)
+        assertEquals(6, steps.step(1, chapters = 10))
+        steps.onLayoutChanged()
+        assertEquals(6, steps.step(1, chapters = 10))
+    }
 }

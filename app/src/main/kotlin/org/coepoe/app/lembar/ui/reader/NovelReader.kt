@@ -2,6 +2,8 @@ package org.coepoe.app.lembar.ui.reader
 
 import android.graphics.Rect
 import android.webkit.WebView
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -12,37 +14,51 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.allViews
+import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commitNow
 import androidx.fragment.compose.AndroidFragment
 import androidx.fragment.compose.FragmentState
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.coepoe.app.lembar.source.classNames
+import org.json.JSONObject
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.epub.css.RsProperties
 import org.readium.r2.navigator.input.InputListener
+import org.readium.r2.navigator.input.KeyEvent
 import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.navigator.util.DirectionalNavigationAdapter
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.html.cssSelector
 import org.readium.r2.shared.publication.indexOfFirstWithHref
 import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.content.ContentResolverError
 import org.readium.r2.shared.util.data.ReadError
 import timber.log.Timber
+import kotlin.math.abs
 
 /** Far more than a loaded page needs to answer. */
-private const val SELECTION_TIMEOUT_MS = 300L
+private const val PAGE_TIMEOUT_MS = 300L
+
+private const val LAYOUT_TIMEOUT_MS = 1_000L
+private const val FRAME_MS = 16L
+
+/** Of a chapter: less than a line, unless it is a very long one. */
+private const val SAME_PLACE = 0.001
 
 /**
  * Set on the root of every chapter and inherited: a long line of "=====" would run into the next page.
@@ -54,7 +70,8 @@ private val WRAP_LONG_WORDS = RsProperties(overrides = mapOf("overflow-wrap" to 
 /**
  * The pages of [publication], and the only place that knows Readium's navigator. With [scroll] a chapter scrolls, and
  * a swipe to the side opens the start of the next or previous one; without, Readium turns pages on a swipe or a tap
- * near the edge. [initialLocator] is asked only when the navigator is created; null is the beginning.
+ * near the edge, and [onPageTurned] follows. [initialLocator] is asked only when the navigator is created; null is the
+ * beginning.
  */
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
@@ -64,12 +81,14 @@ fun NovelReader(
     initialLocator: () -> Locator?,
     onLocatorChanged: (Locator) -> Unit,
     onCenterTap: () -> Unit,
+    onPageTurned: () -> Unit,
     onAccessLost: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val fragments = FragmentManager.findFragmentManager(LocalView.current)
     val currentOnLocatorChanged by rememberUpdatedState(onLocatorChanged)
     val currentOnCenterTap by rememberUpdatedState(onCenterTap)
+    val currentOnPageTurned by rememberUpdatedState(onPageTurned)
     val currentOnAccessLost by rememberUpdatedState(onAccessLost)
 
     key(publication) {
@@ -91,6 +110,16 @@ fun NovelReader(
         }
         var currentNavigator by remember { mutableStateOf<EpubNavigatorFragment?>(null) }
         val steps = remember { ChapterSteps() }
+        // Since the last layout: the locator also changes when a chapter has loaded, which turns no page.
+        var touched by remember { mutableStateOf(false) }
+        var leftPage by remember { mutableStateOf<Locator?>(null) }
+        val touch =
+            Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (currentNavigator?.shownPages()?.any() == true) touched = true
+                }
+            }
         val swipe =
             Modifier.chapterSwipe(
                 canPan = { currentNavigator?.canPan(it) == true },
@@ -102,11 +131,27 @@ fun NovelReader(
                 },
             )
         AndroidFragment<EpubNavigatorFragment>(
-            modifier = modifier.then(swipe),
+            modifier = modifier.then(swipe).then(touch),
             // Not saveable: a new navigator starts at initialLocator, not at a second copy of the position.
             fragmentState = remember { FragmentState() },
         ) { navigator ->
-            // First, as it consumes the taps on the edges when the book has pages; it ignores them while scrolling.
+            navigator.addInputListener(
+                object : InputListener {
+                    // On an edge of a page that has not loaded, Readium would skip the whole chapter.
+                    override fun onTap(event: TapEvent): Boolean {
+                        if (navigator.shownPages().any()) return false
+                        currentOnCenterTap()
+                        return true
+                    }
+
+                    override fun onKey(event: KeyEvent): Boolean {
+                        touched = true
+                        return false
+                    }
+                },
+            )
+            // Before the centre tap, as it consumes the taps on the edges when the book has pages; it ignores them while
+            // scrolling.
             navigator.addInputListener(DirectionalNavigationAdapter(navigator))
             navigator.addInputListener(
                 object : InputListener {
@@ -120,23 +165,72 @@ fun NovelReader(
                 navigator.currentLocator.collect {
                     steps.onReported(publication.readingOrder.indexOfFirstWithHref(it.href))
                     currentOnLocatorChanged(it)
+                    if (touched && !navigator.overflow.value.scroll) currentOnPageTurned()
                 }
             }
             currentNavigator = navigator
         }
-        // Readium lays the chapter out again at the current locator, and ignores a mode it already has.
         LaunchedEffect(currentNavigator, scroll) {
-            currentNavigator?.submitPreferences(EpubPreferences(scroll = scroll))
+            val navigator = currentNavigator ?: return@LaunchedEffect
+            if (navigator.overflow.value.scroll == scroll) return@LaunchedEffect
+            val current = navigator.currentLocator.value
+            // Back on the page left before, without a move: its number is exact, and a paragraph may start before it.
+            val block = if (scroll || current.isAt(leftPage)) null else navigator.firstShownBlock()
+            if (scroll) leftPage = current
+            steps.onLayoutChanged()
+            touched = false
+            navigator.changeMode(scroll, block)
         }
     }
 }
 
-/** The neighbouring chapters are loaded as well, but not on the screen. */
+/** Readium hides a page until it has loaded. The neighbouring chapters are loaded as well, but not on the screen. */
 @OptIn(ExperimentalReadiumApi::class)
-private fun EpubNavigatorFragment.canPan(direction: Int) =
-    view?.allViews.orEmpty().any {
-        it is WebView && it.getGlobalVisibleRect(Rect()) && it.canScrollHorizontally(direction)
-    }
+private fun EpubNavigatorFragment.shownPages() =
+    view?.allViews.orEmpty().filter { it is WebView && it.isVisible && it.getGlobalVisibleRect(Rect()) }
+
+@OptIn(ExperimentalReadiumApi::class)
+private fun EpubNavigatorFragment.canPan(direction: Int) = shownPages().any { it.canScrollHorizontally(direction) }
+
+private fun Locator.isAt(other: Locator?): Boolean {
+    val here = locations.progression ?: return false
+    val there = other?.locations?.progression ?: return false
+    return href == other.href && abs(here - there) < SAME_PLACE
+}
+
+/**
+ * Where the text at the top of the screen starts. Null when that is more than a screen away, as in a chapter without
+ * paragraphs, or when the page does not answer.
+ */
+@OptIn(ExperimentalReadiumApi::class)
+private suspend fun EpubNavigatorFragment.firstShownBlock(): Locator? {
+    if (shownPages().none()) return null
+    val block =
+        lifecycleScope.async {
+            val found = firstVisibleElementLocator()
+            val selector = found?.locations?.cssSelector ?: return@async null
+            val element = "document.querySelector(${JSONObject.quote(selector)})"
+            val isNear = evaluateJavascript("$element.getBoundingClientRect().top > -window.innerHeight")
+            found.takeIf { isNear == "true" }
+        }
+    return withTimeoutOrNull(PAGE_TIMEOUT_MS) { block.await() }
+}
+
+/** Readium lays the chapter out again at the nearest page, which may be past [block]. */
+@OptIn(ExperimentalReadiumApi::class)
+private suspend fun EpubNavigatorFragment.changeMode(
+    scroll: Boolean,
+    block: Locator?,
+) {
+    val progression = currentLocator.value.locations.progression
+    val oldPage = shownPages().firstOrNull()
+    submitPreferences(EpubPreferences(scroll = scroll))
+    if (block == null || oldPage == null) return
+    // Readium goes to its own page in the same step in which it drops the old one, so this comes after.
+    withTimeoutOrNull(LAYOUT_TIMEOUT_MS) { while (oldPage.isAttachedToWindow) delay(FRAME_MS) } ?: return
+    // The progression is for a block that is not found again.
+    go(block.copy(locations = block.locations.copy(progression = progression)))
+}
 
 @OptIn(ExperimentalReadiumApi::class)
 private suspend fun EpubNavigatorFragment.openChapter(
@@ -146,7 +240,7 @@ private suspend fun EpubNavigatorFragment.openChapter(
 ) {
     // The finger is on the selection, not on the page. Readium answers only after the page has loaded, if ever.
     val selection = lifecycleScope.async { currentSelection() }
-    if (withTimeoutOrNull(SELECTION_TIMEOUT_MS) { selection.await() } != null) return
+    if (withTimeoutOrNull(PAGE_TIMEOUT_MS) { selection.await() } != null) return
     val by = if (overflow.value.readingProgression == ReadingProgression.RTL) -direction else direction
     val chapters = publication.readingOrder
     steps.step(by, chapters.size)?.let { go(chapters[it]) }

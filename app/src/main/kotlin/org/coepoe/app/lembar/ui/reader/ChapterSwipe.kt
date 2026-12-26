@@ -85,6 +85,11 @@ internal class ChapterSteps {
         reported = chapter
     }
 
+    /** The chapter reported last is laid out again, and one that was asked for but never came is not. */
+    fun onLayoutChanged() {
+        requested = null
+    }
+
     fun step(
         by: Int,
         chapters: Int,
