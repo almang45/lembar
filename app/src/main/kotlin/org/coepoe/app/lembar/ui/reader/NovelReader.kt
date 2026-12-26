@@ -150,8 +150,7 @@ fun NovelReader(
                     }
                 },
             )
-            // Before the centre tap, as it consumes the taps on the edges when the book has pages; it ignores them while
-            // scrolling.
+            // Before the centre tap, as it consumes the taps on the edges of pages; it ignores them while scrolling.
             navigator.addInputListener(DirectionalNavigationAdapter(navigator))
             navigator.addInputListener(
                 object : InputListener {
