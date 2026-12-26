@@ -4,6 +4,7 @@ import android.graphics.Rect
 import android.webkit.WebView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -31,7 +32,6 @@ import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.navigator.util.DirectionalNavigationAdapter
 import org.readium.r2.shared.ExperimentalReadiumApi
-import org.readium.r2.shared.publication.Layout
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.indexOfFirstWithHref
@@ -52,14 +52,15 @@ private const val SELECTION_TIMEOUT_MS = 300L
 private val WRAP_LONG_WORDS = RsProperties(overrides = mapOf("overflow-wrap" to "break-word"))
 
 /**
- * The pages of [publication], and the only place that knows Readium's navigator. A chapter scrolls, and a
- * swipe to the side opens the start of the next or previous one. [initialLocator] is asked only when the
- * navigator is created; null is the beginning.
+ * The pages of [publication], and the only place that knows Readium's navigator. With [scroll] a chapter scrolls, and
+ * a swipe to the side opens the start of the next or previous one; without, Readium turns pages on a swipe or a tap
+ * near the edge. [initialLocator] is asked only when the navigator is created; null is the beginning.
  */
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
 fun NovelReader(
     publication: Publication,
+    scroll: Boolean,
     initialLocator: () -> Locator?,
     onLocatorChanged: (Locator) -> Unit,
     onCenterTap: () -> Unit,
@@ -77,7 +78,7 @@ fun NovelReader(
             fragments.fragmentFactory =
                 EpubNavigatorFactory(publication).createFragmentFactory(
                     initialLocator = initialLocator(),
-                    initialPreferences = EpubPreferences(scroll = true),
+                    initialPreferences = EpubPreferences(scroll = scroll),
                     listener = NavigatorListener(onAccessLost = { currentOnAccessLost() }),
                     configuration =
                         EpubNavigatorFragment.Configuration(
@@ -94,12 +95,14 @@ fun NovelReader(
             Modifier.chapterSwipe(
                 canPan = { currentNavigator?.canPan(it) == true },
                 onSwipe = { direction ->
-                    currentNavigator?.run { lifecycleScope.launch { openChapter(publication, steps, direction) } }
+                    // Pages, also those of a fixed layout, are turned by Readium itself.
+                    currentNavigator
+                        ?.takeIf { it.overflow.value.scroll }
+                        ?.run { lifecycleScope.launch { openChapter(publication, steps, direction) } }
                 },
             )
         AndroidFragment<EpubNavigatorFragment>(
-            // Pages with a fixed layout do not scroll, and Readium turns them itself.
-            modifier = if (publication.metadata.layout == Layout.FIXED) modifier else modifier.then(swipe),
+            modifier = modifier.then(swipe),
             // Not saveable: a new navigator starts at initialLocator, not at a second copy of the position.
             fragmentState = remember { FragmentState() },
         ) { navigator ->
@@ -120,6 +123,10 @@ fun NovelReader(
                 }
             }
             currentNavigator = navigator
+        }
+        // Readium lays the chapter out again at the current locator, and ignores a mode it already has.
+        LaunchedEffect(currentNavigator, scroll) {
+            currentNavigator?.submitPreferences(EpubPreferences(scroll = scroll))
         }
     }
 }
