@@ -128,14 +128,7 @@ fun NovelReader(
             )
             // Before the centre tap, as it consumes the taps on the edges of pages; it ignores them while scrolling.
             navigator.addInputListener(DirectionalNavigationAdapter(navigator))
-            navigator.addInputListener(
-                object : InputListener {
-                    override fun onTap(event: TapEvent): Boolean {
-                        currentOnCenterTap()
-                        return true
-                    }
-                },
-            )
+            navigator.addInputListener(CenterTapListener { currentOnCenterTap() })
             navigator.lifecycleScope.launch {
                 navigator.currentLocator.collect {
                     steps.onReported(publication.readingOrder.indexOfFirstWithHref(it.href))
@@ -202,6 +195,17 @@ private class FirstListener(
     override fun onKey(event: KeyEvent): Boolean {
         onKeyPressed()
         return false
+    }
+}
+
+/** Goes last, and gets the taps that turned no page. */
+@OptIn(ExperimentalReadiumApi::class)
+private class CenterTapListener(
+    private val onCenterTap: () -> Unit,
+) : InputListener {
+    override fun onTap(event: TapEvent): Boolean {
+        onCenterTap()
+        return true
     }
 }
 
