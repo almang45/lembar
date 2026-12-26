@@ -38,9 +38,7 @@ private val LINE_HEIGHTS = 100..250 step 10
 @Composable
 internal fun ReaderPanel(
     settings: ReaderSettings,
-    onScrollChange: (Boolean) -> Unit,
-    onTypographyChange: (ReaderTypography) -> Unit,
-    onBookOnlyChange: (Boolean) -> Unit,
+    viewModel: ReaderSettingsViewModel,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -51,10 +49,10 @@ internal fun ReaderPanel(
             TwoChoices(
                 selected = settings.scroll,
                 labels = listOf(true to R.string.reader_mode_scroll, false to R.string.reader_mode_pages),
-                onSelect = onScrollChange,
+                onSelect = viewModel::setScroll,
             )
-            SwitchRow(R.string.reader_typography_book_only, settings.ofBook != null, onChange = onBookOnlyChange)
-            TypographyControls(settings.typography, onTypographyChange)
+            SwitchRow(R.string.reader_typography_book_only, settings.ofBook != null, onChange = viewModel::setBookOnly)
+            TypographyControls(settings.typography, viewModel::setTypography)
         }
     }
 }

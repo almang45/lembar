@@ -110,13 +110,7 @@ fun ReaderScreen(
                 ReaderBottomBar(locator?.locations?.totalProgression, hasPanel, onOpenPanel = { panelOpen = true })
             }
             shownSettings?.takeIf { hasPanel && panelOpen }?.let {
-                ReaderPanel(
-                    settings = it,
-                    onScrollChange = settings::setScroll,
-                    onTypographyChange = settings::setTypography,
-                    onBookOnlyChange = settings::setBookOnly,
-                    onDismiss = { panelOpen = false },
-                )
+                ReaderPanel(it, settings, onDismiss = { panelOpen = false })
             }
         }
     }
