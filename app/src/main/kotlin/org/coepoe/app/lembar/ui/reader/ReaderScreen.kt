@@ -10,18 +10,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,7 +52,7 @@ fun ReaderScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val locator by viewModel.locator.collectAsStateWithLifecycle()
-    val scroll by settings.scroll.collectAsStateWithLifecycle()
+    val shownSettings by settings.settings.collectAsStateWithLifecycle()
     var panelOpen by rememberSaveable { mutableStateOf(false) }
     var chromeWanted by rememberSaveable { mutableStateOf(true) }
     val ready = state as? ReaderState.Ready
@@ -85,10 +79,11 @@ fun ReaderScreen(
                 }
 
                 is ReaderState.Ready -> {
-                    scroll?.let {
+                    shownSettings?.let {
                         NovelReader(
                             publication = current.publication,
-                            scroll = it,
+                            scroll = it.scroll,
+                            typography = it.typography,
                             // Not the collected one, which may still be from before the book was opened again.
                             initialLocator = { viewModel.locator.value },
                             onLocatorChanged = viewModel::onLocatorChanged,
@@ -114,8 +109,14 @@ fun ReaderScreen(
             ) {
                 ReaderBottomBar(locator?.locations?.totalProgression, hasPanel, onOpenPanel = { panelOpen = true })
             }
-            scroll?.takeIf { hasPanel && panelOpen }?.let {
-                ReaderPanel(it, onScrollChange = settings::setScroll, onDismiss = { panelOpen = false })
+            shownSettings?.takeIf { hasPanel && panelOpen }?.let {
+                ReaderPanel(
+                    settings = it,
+                    onScrollChange = settings::setScroll,
+                    onTypographyChange = settings::setTypography,
+                    onBookOnlyChange = settings::setBookOnly,
+                    onDismiss = { panelOpen = false },
+                )
             }
         }
     }
@@ -136,27 +137,6 @@ private fun ReaderBottomBar(
         }
         Spacer(Modifier.weight(1f))
         if (hasPanel) TextButton(onClick = onOpenPanel) { Text(stringResource(R.string.reader_display)) }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ReaderPanel(
-    scroll: Boolean,
-    onScrollChange: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val modes = listOf(true to R.string.reader_mode_scroll, false to R.string.reader_mode_pages)
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
-            modes.forEachIndexed { index, (value, label) ->
-                SegmentedButton(
-                    selected = scroll == value,
-                    onClick = { onScrollChange(value) },
-                    shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-                ) { Text(stringResource(label)) }
-            }
-        }
     }
 }
 
