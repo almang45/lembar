@@ -246,7 +246,7 @@ private class CenterTapListener(
 
 /** Readium hides a page until it has loaded. The neighbouring chapters are loaded as well, but not on the screen. */
 @OptIn(ExperimentalReadiumApi::class)
-private fun EpubNavigatorFragment.shownPages() =
+internal fun EpubNavigatorFragment.shownPages() =
     view?.allViews.orEmpty().filter { it is WebView && it.isVisible && it.getGlobalVisibleRect(Rect()) }
 
 @OptIn(ExperimentalReadiumApi::class)

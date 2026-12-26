@@ -62,7 +62,7 @@
     <string name="reader_decrease">Kurangi: %1$s</string>
     <string name="reader_increase">Tambah: %1$s</string>
     <string name="reader_publisher_styles">Gaya penerbit</string>
-    <string name="reader_publisher_styles_hint">Matikan untuk mengubah jarak baris, perataan, dan pemenggalan kata.</string>
+    <string name="reader_publisher_styles_hint">Matikan untuk mengubah jarak baris, perataan, dan pemenggalan kata, atau jika ukuran huruf tidak berubah.</string>
     <string name="reader_align_start">Rata kiri</string>
     <string name="reader_align_justify">Rata kiri-kanan</string>
     <string name="reader_hyphens">Pemenggalan kata</string>

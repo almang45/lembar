@@ -8,12 +8,18 @@ import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Locator
+import timber.log.Timber
 
 private const val KEEP_TIMEOUT_MS = 300L
 private const val RESTORE_TIMEOUT_MS = 1_000L
 
 /** Two frames: Readium itself corrects the page one frame after a new layout. */
 private const val SETTLE_MS = 32L
+
+private const val FONT_STATUS = "document.fonts.status"
+
+/** As JSON. */
+private const val FONTS_LOADING = "\"loading\""
 
 private const val PAGE_VALUES = """
   const root = document.documentElement;
@@ -61,7 +67,7 @@ internal const val KEEP_PLACE = """(function () {
 
 /**
  * Puts that letter back on the screen. Returns the progression there, -1 when there was no letter, and null as long as
- * the new settings or their font are not there.
+ * the new settings are not there.
  */
 internal const val RESTORE_PLACE = """(function () {
   $PAGE_VALUES
@@ -73,35 +79,35 @@ internal const val RESTORE_PLACE = """(function () {
   else page.scrollLeft = Math.floor((page.scrollLeft + box.left + 1) / width) * width;
   place.left = page.scrollLeft;
   place.top = page.scrollTop;
-  if (document.fonts.status === 'loading') return null;
   return scrolls ? page.scrollTop / page.scrollHeight : Math.abs(page.scrollLeft) / page.scrollWidth;
 })()"""
 
 /** Readium only changes the styles of the page, and the text then moves away under the same scroll offset. */
 @OptIn(ExperimentalReadiumApi::class)
 internal suspend fun EpubNavigatorFragment.changeTypography(preferences: EpubPreferences) {
+    if (shownPages().none()) {
+        // The chapter is still loading and goes to its own place; the locator may be from the one before.
+        submitPreferences(preferences)
+        return
+    }
     val oldProgression = currentLocator.value.locations.progression
     withTimeoutOrNull(KEEP_TIMEOUT_MS) { evaluate(KEEP_PLACE) }
     submitPreferences(preferences)
-    val restored = withTimeoutOrNull(RESTORE_TIMEOUT_MS) { awaitRestored() } ?: return
-    // Already there, but only this makes Readium report the new progression.
+    var restored: Double? = null
+    withTimeoutOrNull(RESTORE_TIMEOUT_MS) {
+        do {
+            delay(SETTLE_MS)
+            val last = restored
+            restored = evaluate(RESTORE_PLACE)?.toDoubleOrNull() ?: last
+        } while (restored == null || restored != last || evaluate(FONT_STATUS) == FONTS_LOADING)
+    } ?: Timber.w("the page was slow to change its typography; restored: %s", restored != null)
+    // Already there unless it was slow, but only this makes Readium report the new progression.
     go(
         currentLocator.value.copy(
-            locations = Locator.Locations(progression = restored.takeIf { it >= 0 } ?: oldProgression),
+            locations = Locator.Locations(progression = restored?.takeIf { it >= 0 } ?: oldProgression),
             text = Locator.Text(),
         ),
     )
-}
-
-@OptIn(ExperimentalReadiumApi::class)
-private suspend fun EpubNavigatorFragment.awaitRestored(): Double {
-    var last: Double? = null
-    while (true) {
-        delay(SETTLE_MS)
-        val restored = evaluate(RESTORE_PLACE)?.toDoubleOrNull()
-        if (restored != null && restored == last) return restored
-        last = restored
-    }
 }
 
 /** In its own job, as a page that never answers cannot be cancelled. */

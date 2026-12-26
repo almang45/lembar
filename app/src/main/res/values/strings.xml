@@ -62,7 +62,7 @@
     <string name="reader_decrease">Decrease: %1$s</string>
     <string name="reader_increase">Increase: %1$s</string>
     <string name="reader_publisher_styles">Publisher styles</string>
-    <string name="reader_publisher_styles_hint">Turn off to change the line height, alignment and hyphenation.</string>
+    <string name="reader_publisher_styles_hint">Turn off to change the line height, alignment and hyphenation, or if the font size does not change.</string>
     <string name="reader_align_start">Align left</string>
     <string name="reader_align_justify">Justify</string>
     <string name="reader_hyphens">Hyphenation</string>

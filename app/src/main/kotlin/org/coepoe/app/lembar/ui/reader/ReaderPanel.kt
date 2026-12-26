@@ -24,8 +24,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.coepoe.app.lembar.R
@@ -124,7 +126,10 @@ private fun Stepper(
             enabled = enabled && percent > range.first,
             modifier = Modifier.semantics { contentDescription = decrease },
         ) { Text("−") }
-        Text(stringResource(R.string.reader_progress, percent))
+        Text(
+            stringResource(R.string.reader_progress, percent),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
         TextButton(
             onClick = { onChange(percent + range.step) },
             enabled = enabled && percent < range.last,
