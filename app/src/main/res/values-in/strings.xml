@@ -49,6 +49,9 @@
     <string name="book_series">Seri: %1$s</string>
     <string name="read">Baca</string>
     <string name="reader_progress">%1$d%%</string>
+    <string name="reader_display">Tampilan</string>
+    <string name="reader_mode_scroll">Gulir</string>
+    <string name="reader_mode_pages">Halaman</string>
     <string name="reader_error">Buku tidak bisa dibuka: file hilang atau rusak, atau izin foldernya dicabut.</string>
     <string name="reader_open_sources">Buka sumber</string>
     <string name="edit">Edit</string>

@@ -1,5 +1,6 @@
 package org.coepoe.app.lembar.ui
 
+import android.os.Looper
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.ui.geometry.Offset
@@ -10,8 +11,11 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -51,13 +55,16 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.pager.R2ViewPager
+import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.InternalReadiumApi
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import timber.log.Timber
 import java.io.File
+import java.time.Duration
 
 private const val TIMEOUT_MS = 10_000L
 
@@ -247,6 +254,59 @@ class LibraryScreensTest {
             awaitOneNavigator(scenario)
             scenario.recreate()
             awaitOneNavigator(scenario)
+        }
+    }
+
+    @OptIn(InternalReadiumApi::class, ExperimentalReadiumApi::class)
+    @Test
+    fun `pages keep the place, stay chosen and do not skip a chapter that is loading`() {
+        addBook()
+        val json =
+            """{"href":"chapter_00003.xhtml","type":"application/xhtml+xml","locations":{"progression":0.4}}"""
+        withDatabase { it.readingProgressDao().upsert(ReadingProgressEntity("b1", json, percent = 0.6, updatedAt = 1)) }
+
+        fun ActivityScenario<MainActivity>.awaitReader(
+            scroll: Boolean,
+            chapter: Int,
+        ) = compose.waitUntil(TIMEOUT_MS) {
+            var found = false
+            onActivity { activity ->
+                val navigators = activity.supportFragmentManager.fragments.filterIsInstance<EpubNavigatorFragment>()
+                val pager =
+                    activity.window.decorView.allViews
+                        .filterIsInstance<R2ViewPager>()
+                        .firstOrNull()
+                val overflow = navigators.singleOrNull()?.overflow?.value
+                found = overflow?.scroll == scroll && pager?.currentItem == chapter
+            }
+            found
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            scenario.awaitReader(scroll = true, chapter = 2)
+            click("Display")
+            click("Pages")
+            scenario.awaitReader(scroll = false, chapter = 2)
+            click("Scroll")
+            scenario.awaitReader(scroll = true, chapter = 2)
+            click("Pages")
+            scenario.awaitReader(scroll = false, chapter = 2)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitText("Alpha")
+            // Also under Continue reading by now.
+            compose.onAllNodesWithText("Alpha").onFirst().performClick()
+            click("Read")
+            scenario.awaitReader(scroll = false, chapter = 2)
+            // The page has not loaded: Readium must not skip it for a tap on the edge, which a swipe is to it as well,
+            // nor must the swipe between scrolling chapters.
+            compose.onRoot().performTouchInput { click(centerRight - Offset(20f, 0f)) }
+            compose.waitUntilDoesNotExist(hasText("Display"), TIMEOUT_MS)
+            compose.onRoot().performTouchInput { swipeRight() }
+            awaitText("Display")
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            scenario.awaitReader(scroll = false, chapter = 2)
         }
     }
 
