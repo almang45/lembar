@@ -11,12 +11,14 @@ import org.readium.r2.shared.publication.Locator
 import timber.log.Timber
 
 private const val KEEP_TIMEOUT_MS = 300L
-private const val RESTORE_TIMEOUT_MS = 1_000L
+
+/** Long, as a slow page that is given up on does not report its new progression. */
+private const val RESTORE_TIMEOUT_MS = 5_000L
 
 /** Two frames: Readium itself corrects the page one frame after a new layout. */
 private const val SETTLE_MS = 32L
 
-private const val FONT_STATUS = "document.fonts.status"
+internal const val FONT_STATUS = "document.fonts.status"
 
 /** As JSON. */
 private const val FONTS_LOADING = "\"loading\""
@@ -93,22 +95,32 @@ internal suspend fun EpubNavigatorFragment.changeTypography(preferences: EpubPre
     val oldProgression = currentLocator.value.locations.progression
     withTimeoutOrNull(KEEP_TIMEOUT_MS) { evaluate(KEEP_PLACE) }
     submitPreferences(preferences)
-    var restored: Double? = null
-    withTimeoutOrNull(RESTORE_TIMEOUT_MS) {
-        do {
-            delay(SETTLE_MS)
-            val last = restored
-            restored = evaluate(RESTORE_PLACE)?.toDoubleOrNull() ?: last
-        } while (restored == null || restored != last || evaluate(FONT_STATUS) == FONTS_LOADING)
-    } ?: Timber.w("the page was slow to change its typography; restored: %s", restored != null)
-    // Already there unless it was slow, but only this makes Readium report the new progression.
+    val restored = awaitSettled(::evaluate)
+    if (restored == null) {
+        // Not to the old progression: the page may still put the letter back, or already be another chapter.
+        Timber.w("the page did not settle after a change of its typography")
+        return
+    }
+    // Already there, but only this makes Readium report the new progression.
     go(
         currentLocator.value.copy(
-            locations = Locator.Locations(progression = restored?.takeIf { it >= 0 } ?: oldProgression),
+            locations = Locator.Locations(progression = restored.takeIf { it >= 0 } ?: oldProgression),
             text = Locator.Text(),
         ),
     )
 }
+
+/** What [RESTORE_PLACE] returns once it is the same twice in a row with the fonts loaded; null if it takes long. */
+internal suspend fun awaitSettled(evaluate: suspend (script: String) -> String?): Double? =
+    withTimeoutOrNull(RESTORE_TIMEOUT_MS) {
+        var restored: Double? = null
+        do {
+            delay(SETTLE_MS)
+            val last = restored
+            restored = evaluate(RESTORE_PLACE)?.toDoubleOrNull()
+        } while (restored == null || restored != last || evaluate(FONT_STATUS) == FONTS_LOADING)
+        restored
+    }
 
 /** In its own job, as a page that never answers cannot be cancelled. */
 @OptIn(ExperimentalReadiumApi::class)
