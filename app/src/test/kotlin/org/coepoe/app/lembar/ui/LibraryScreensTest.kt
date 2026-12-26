@@ -276,7 +276,8 @@ class LibraryScreensTest {
                     activity.window.decorView.allViews
                         .filterIsInstance<R2ViewPager>()
                         .firstOrNull()
-                found = navigators.singleOrNull()?.overflow?.value?.scroll == scroll && pager?.currentItem == chapter
+                val overflow = navigators.singleOrNull()?.overflow?.value
+                found = overflow?.scroll == scroll && pager?.currentItem == chapter
             }
             found
         }
