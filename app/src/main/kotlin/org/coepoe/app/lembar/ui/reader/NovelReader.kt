@@ -57,6 +57,8 @@ private const val PAGE_TIMEOUT_MS = 300L
 private const val LAYOUT_TIMEOUT_MS = 1_000L
 private const val FRAME_MS = 16L
 
+private const val MAX_SCREENS_BELOW_TOP = 0.25
+
 /** Of a chapter: less than a line, unless it is a very long one. */
 private const val SAME_PLACE = 0.001
 
@@ -225,21 +227,30 @@ private fun Locator.isAt(other: Locator?): Boolean {
 }
 
 /**
- * Where the text at the top of the screen starts. Null when that is more than a screen away, as in a chapter without
- * paragraphs, or when the page does not answer.
+ * Where the text at the top of the screen starts. Null when Readium found no such block, or when the page does not
+ * answer.
  */
 @OptIn(ExperimentalReadiumApi::class)
 private suspend fun EpubNavigatorFragment.firstShownBlock(): Locator? {
     if (shownPages().none()) return null
     val block =
         lifecycleScope.async {
-            val found = firstVisibleElementLocator()
-            val selector = found?.locations?.cssSelector ?: return@async null
-            val element = "document.querySelector(${JSONObject.quote(selector)})"
-            val isNear = evaluateJavascript("$element.getBoundingClientRect().top > -window.innerHeight")
-            found.takeIf { isNear == "true" }
+            firstVisibleElementLocator()?.takeIf { it.isBlockAtTop(::evaluateJavascript) }
         }
     return withTimeoutOrNull(PAGE_TIMEOUT_MS) { block.await() }
+}
+
+/**
+ * Whether Readium can go to this block without losing the place. Not without text: it takes the start of the chapter
+ * for it. Not more than a screen above, as in a chapter without paragraphs. And not far below the top, as Readium looks
+ * past a table there.
+ */
+internal suspend fun Locator.isBlockAtTop(evaluate: suspend (script: String) -> String?): Boolean {
+    val selector = locations.cssSelector
+    if (selector == null || text.highlight.isNullOrBlank()) return false
+    val element = "document.querySelector(${JSONObject.quote(selector)})"
+    val screensDown = evaluate("$element.getBoundingClientRect().top / window.innerHeight")?.toDoubleOrNull()
+    return screensDown != null && screensDown > -1 && screensDown <= MAX_SCREENS_BELOW_TOP
 }
 
 /** Readium lays the chapter out again at the nearest page, which may be past [block]. */
