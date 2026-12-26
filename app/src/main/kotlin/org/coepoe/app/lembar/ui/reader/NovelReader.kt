@@ -95,17 +95,7 @@ fun NovelReader(
         // Effects run in composition order: the factory is there before AndroidFragment needs it.
         DisposableEffect(fragments) {
             fragments.fragmentFactory =
-                EpubNavigatorFactory(publication).createFragmentFactory(
-                    initialLocator = initialLocator(),
-                    initialPreferences = EpubPreferences(scroll = scroll),
-                    listener = NavigatorListener(onAccessLost = { currentOnAccessLost() }),
-                    configuration =
-                        EpubNavigatorFragment.Configuration(
-                            readiumCssRsProperties = WRAP_LONG_WORDS,
-                            // ChapterSwipe does it: Readium takes a slanted scroll for a swipe.
-                            disablePageTurnsWhileScrolling = true,
-                        ),
-                )
+                navigatorFactory(publication, scroll, initialLocator()) { currentOnAccessLost() }
             onDispose { fragments.fragmentFactory = EpubNavigatorFragment.createDummyFactory() }
         }
         var currentNavigator by remember { mutableStateOf<EpubNavigatorFragment?>(null) }
@@ -113,13 +103,7 @@ fun NovelReader(
         // Since the last layout: the locator also changes when a chapter has loaded, which turns no page.
         var touched by remember { mutableStateOf(false) }
         var leftPage by remember { mutableStateOf<Locator?>(null) }
-        val touch =
-            Modifier.pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (currentNavigator?.shownPages()?.any() == true) touched = true
-                }
-            }
+        val touch = Modifier.onTouch { if (currentNavigator?.shownPages()?.any() == true) touched = true }
         val swipe =
             Modifier.chapterSwipe(
                 canPan = { currentNavigator?.canPan(it) == true },
@@ -136,19 +120,11 @@ fun NovelReader(
             fragmentState = remember { FragmentState() },
         ) { navigator ->
             navigator.addInputListener(
-                object : InputListener {
-                    // On an edge of a page that has not loaded, Readium would skip the whole chapter.
-                    override fun onTap(event: TapEvent): Boolean {
-                        if (navigator.shownPages().any()) return false
-                        currentOnCenterTap()
-                        return true
-                    }
-
-                    override fun onKey(event: KeyEvent): Boolean {
-                        touched = true
-                        return false
-                    }
-                },
+                FirstListener(
+                    isLoaded = { navigator.shownPages().any() },
+                    onTapUnloaded = { currentOnCenterTap() },
+                    onKeyPressed = { touched = true },
+                ),
             )
             // Before the centre tap, as it consumes the taps on the edges of pages; it ignores them while scrolling.
             navigator.addInputListener(DirectionalNavigationAdapter(navigator))
@@ -183,6 +159,52 @@ fun NovelReader(
     }
 }
 
+@OptIn(ExperimentalReadiumApi::class)
+private fun navigatorFactory(
+    publication: Publication,
+    scroll: Boolean,
+    initialLocator: Locator?,
+    onAccessLost: () -> Unit,
+) = EpubNavigatorFactory(publication).createFragmentFactory(
+    initialLocator = initialLocator,
+    initialPreferences = EpubPreferences(scroll = scroll),
+    listener = NavigatorListener(onAccessLost),
+    configuration =
+        EpubNavigatorFragment.Configuration(
+            readiumCssRsProperties = WRAP_LONG_WORDS,
+            // ChapterSwipe does it: Readium takes a slanted scroll for a swipe.
+            disablePageTurnsWhileScrolling = true,
+        ),
+)
+
+private fun Modifier.onTouch(action: () -> Unit) =
+    pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            action()
+        }
+    }
+
+/** Goes before the listener that turns pages. */
+@OptIn(ExperimentalReadiumApi::class)
+private class FirstListener(
+    private val isLoaded: () -> Boolean,
+    private val onTapUnloaded: () -> Unit,
+    private val onKeyPressed: () -> Unit,
+) : InputListener {
+    /** On an edge of a page that has not loaded, Readium would skip the whole chapter. */
+    override fun onTap(event: TapEvent): Boolean {
+        if (isLoaded()) return false
+        onTapUnloaded()
+        return true
+    }
+
+    override fun onKey(event: KeyEvent): Boolean {
+        onKeyPressed()
+        return false
+    }
+}
+
 /** Readium hides a page until it has loaded. The neighbouring chapters are loaded as well, but not on the screen. */
 @OptIn(ExperimentalReadiumApi::class)
 private fun EpubNavigatorFragment.shownPages() =
@@ -192,8 +214,9 @@ private fun EpubNavigatorFragment.shownPages() =
 private fun EpubNavigatorFragment.canPan(direction: Int) = shownPages().any { it.canScrollHorizontally(direction) }
 
 private fun Locator.isAt(other: Locator?): Boolean {
-    val here = locations.progression ?: return false
-    val there = other?.locations?.progression ?: return false
+    val here = locations.progression
+    val there = other?.locations?.progression
+    if (here == null || there == null) return false
     return href == other.href && abs(here - there) < SAME_PLACE
 }
 
