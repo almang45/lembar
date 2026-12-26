@@ -39,7 +39,11 @@ class KeepPlaceTest {
     fun `waits for a slow page`() =
         runTest {
             val slow: suspend (String) -> String? = {
-                if (it == FONT_STATUS) LOADED else if (currentTime < 3_000) "null" else "0.4"
+                when {
+                    it == FONT_STATUS -> LOADED
+                    currentTime < 3_000 -> "null"
+                    else -> "0.4"
+                }
             }
             assertEquals(0.4, awaitSettled(slow))
         }
