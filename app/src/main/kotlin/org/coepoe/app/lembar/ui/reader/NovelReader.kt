@@ -1,12 +1,9 @@
 package org.coepoe.app.lembar.ui.reader
 
-import android.graphics.Rect
-import android.webkit.WebView
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -18,8 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
-import androidx.core.view.allViews
-import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commitNow
 import androidx.fragment.compose.AndroidFragment
@@ -56,7 +51,7 @@ import timber.log.Timber
 import kotlin.math.abs
 
 /** Far more than a loaded page needs to answer. */
-private const val PAGE_TIMEOUT_MS = 300L
+internal const val PAGE_TIMEOUT_MS = 300L
 
 private const val LAYOUT_TIMEOUT_MS = 1_000L
 private const val FRAME_MS = 16L
@@ -78,20 +73,6 @@ private val READIUM_CSS_RS =
         selectionTextColor = Color.Hex("#121212"),
         overrides = mapOf("overflow-wrap" to "break-word"),
     )
-
-/** Answers questions about the text that a [NovelReader] shows. */
-@OptIn(ExperimentalReadiumApi::class)
-@Stable
-class ShownPage {
-    internal var navigator by mutableStateOf<EpubNavigatorFragment?>(null)
-
-    /** Those of [anchors] that are on the screen or before it; none when the page does not answer. */
-    suspend fun passed(anchors: List<String>): Set<String> {
-        val shown = navigator?.takeIf { anchors.isNotEmpty() && it.shownPages().any() } ?: return emptySet()
-        val json = withTimeoutOrNull(PAGE_TIMEOUT_MS) { shown.evaluate(passedAnchors(anchors)) }
-        return parseAnchors(json)
-    }
-}
 
 /**
  * The pages of [publication], and the only place that knows Readium's navigator. With [scroll] a chapter scrolls, and
@@ -286,11 +267,6 @@ private class CenterTapListener(
         return true
     }
 }
-
-/** Readium hides a page until it has loaded. The neighbouring chapters are loaded as well, but not on the screen. */
-@OptIn(ExperimentalReadiumApi::class)
-internal fun EpubNavigatorFragment.shownPages() =
-    view?.allViews.orEmpty().filter { it is WebView && it.isVisible && it.getGlobalVisibleRect(Rect()) }
 
 @OptIn(ExperimentalReadiumApi::class)
 private fun EpubNavigatorFragment.canPan(direction: Int) = shownPages().any { it.canScrollHorizontally(direction) }

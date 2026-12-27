@@ -87,40 +87,17 @@ private fun ReaderContent(
 
     Surface(Modifier.fillMaxSize()) {
         Box {
-            when (val current = state) {
-                ReaderState.Opening -> {
-                    CircularProgressIndicator(Modifier.align(Alignment.Center))
-                }
-
-                ReaderState.Failed -> {
-                    OpenError(onOpenSources, Modifier.align(Alignment.Center))
-                }
-
-                is ReaderState.Ready -> {
-                    shownSettings?.let {
-                        NovelReader(
-                            publication = current.publication,
-                            scroll = it.scroll,
-                            typography = it.typography,
-                            page = page,
-                            // Not the collected one, which may still be from before the book was opened again.
-                            initialLocator = { viewModel.locator.value },
-                            jumps = viewModel.jumps,
-                            onLocatorChanged = viewModel::onLocatorChanged,
-                            onCenterTap = { chromeWanted = !chromeWanted },
-                            // The bars cover the first and last lines of a page.
-                            onPageTurned = { chromeWanted = false },
-                            onAccessLost = viewModel::onAccessLost,
-                            onDefine = define::define,
-                            // Readium itself only keeps clear of a cutout at the top and bottom.
-                            modifier =
-                                Modifier
-                                    .fillMaxSize()
-                                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
-                        )
-                    }
-                }
-            }
+            ReaderPages(
+                state = state,
+                settings = shownSettings,
+                viewModel = viewModel,
+                page = page,
+                onOpenSources = onOpenSources,
+                onCenterTap = { chromeWanted = !chromeWanted },
+                // The bars cover the first and last lines of a page.
+                onPageTurned = { chromeWanted = false },
+                onDefine = define::define,
+            )
             ReaderBars(chromeVisible, viewModel.title, onBack, ready, locator, onOpen = { sheet = it })
             if (ready != null && shownSettings != null) {
                 ReaderSheets(
@@ -140,6 +117,52 @@ private fun ReaderContent(
                 )
             }
             DefineSheet(define, shownSettings?.typography?.theme ?: ReaderTheme.LIGHT)
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.ReaderPages(
+    state: ReaderState,
+    settings: ReaderSettings?,
+    viewModel: ReaderViewModel,
+    page: ShownPage,
+    onOpenSources: () -> Unit,
+    onCenterTap: () -> Unit,
+    onPageTurned: () -> Unit,
+    onDefine: (String) -> Unit,
+) {
+    when (state) {
+        ReaderState.Opening -> {
+            CircularProgressIndicator(Modifier.align(Alignment.Center))
+        }
+
+        ReaderState.Failed -> {
+            OpenError(onOpenSources, Modifier.align(Alignment.Center))
+        }
+
+        is ReaderState.Ready -> {
+            settings?.let {
+                NovelReader(
+                    publication = state.publication,
+                    scroll = it.scroll,
+                    typography = it.typography,
+                    page = page,
+                    // Not the collected one, which may still be from before the book was opened again.
+                    initialLocator = { viewModel.locator.value },
+                    jumps = viewModel.jumps,
+                    onLocatorChanged = viewModel::onLocatorChanged,
+                    onCenterTap = onCenterTap,
+                    onPageTurned = onPageTurned,
+                    onAccessLost = viewModel::onAccessLost,
+                    onDefine = onDefine,
+                    // Readium itself only keeps clear of a cutout at the top and bottom.
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
+                )
+            }
         }
     }
 }
