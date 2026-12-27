@@ -1,0 +1,178 @@
+package org.coepoe.app.lembar.ui.reader
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import org.coepoe.app.lembar.R
+
+private val FONT_SIZES = 50..300 step 10
+private val MARGINS = 0..400 step 50
+private val LINE_HEIGHTS = 100..250 step 10
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReaderPanel(
+    settings: ReaderSettings,
+    viewModel: ReaderSettingsViewModel,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TwoChoices(
+                selected = settings.scroll,
+                labels = listOf(true to R.string.reader_mode_scroll, false to R.string.reader_mode_pages),
+                onSelect = viewModel::setScroll,
+            )
+            SwitchRow(R.string.reader_typography_book_only, settings.ofBook != null, onChange = viewModel::setBookOnly)
+            TypographyControls(settings.typography, viewModel::setTypography)
+        }
+    }
+}
+
+@Composable
+private fun TypographyControls(
+    typography: ReaderTypography,
+    onChange: (ReaderTypography) -> Unit,
+) {
+    val ownStyles = !typography.publisherStyles
+    FontChips(typography.font) { onChange(typography.copy(font = it)) }
+    Stepper(R.string.reader_font_size, typography.fontSize, FONT_SIZES) { onChange(typography.copy(fontSize = it)) }
+    Stepper(R.string.reader_margins, typography.margins, MARGINS) { onChange(typography.copy(margins = it)) }
+    SwitchRow(R.string.reader_publisher_styles, typography.publisherStyles) {
+        onChange(typography.copy(publisherStyles = it))
+    }
+    if (typography.publisherStyles) {
+        Text(stringResource(R.string.reader_publisher_styles_hint), style = MaterialTheme.typography.bodySmall)
+    }
+    Stepper(R.string.reader_line_height, typography.lineHeight, LINE_HEIGHTS, ownStyles) {
+        onChange(typography.copy(lineHeight = it))
+    }
+    TwoChoices(
+        selected = typography.justify,
+        labels = listOf(false to R.string.reader_align_start, true to R.string.reader_align_justify),
+        enabled = ownStyles,
+        onSelect = { onChange(typography.copy(justify = it)) },
+    )
+    SwitchRow(R.string.reader_hyphens, typography.hyphens, enabled = ownStyles) {
+        onChange(typography.copy(hyphens = it))
+    }
+}
+
+@Composable
+private fun FontChips(
+    selected: ReaderFont,
+    onSelect: (ReaderFont) -> Unit,
+) {
+    Text(stringResource(R.string.reader_font))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReaderFont.entries.forEach { font ->
+            val name =
+                when (font) {
+                    ReaderFont.LITERATA -> "Literata"
+                    ReaderFont.SANS_SERIF -> stringResource(R.string.reader_font_sans_serif)
+                    ReaderFont.OPEN_DYSLEXIC -> "OpenDyslexic"
+                    ReaderFont.BOOK -> stringResource(R.string.reader_font_book)
+                }
+            FilterChip(selected = font == selected, onClick = { onSelect(font) }, label = { Text(name) })
+        }
+    }
+}
+
+@Composable
+private fun Stepper(
+    @StringRes label: Int,
+    percent: Int,
+    range: IntProgression,
+    enabled: Boolean = true,
+    onChange: (Int) -> Unit,
+) {
+    val name = stringResource(label)
+    val decrease = stringResource(R.string.reader_decrease, name)
+    val increase = stringResource(R.string.reader_increase, name)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, Modifier.weight(1f))
+        TextButton(
+            onClick = { onChange(percent - range.step) },
+            enabled = enabled && percent > range.first,
+            modifier = Modifier.semantics { contentDescription = decrease },
+        ) { Text("−") }
+        Text(
+            stringResource(R.string.reader_progress, percent),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        TextButton(
+            onClick = { onChange(percent + range.step) },
+            enabled = enabled && percent < range.last,
+            modifier = Modifier.semantics { contentDescription = increase },
+        ) { Text("+") }
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    @StringRes label: Int,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+                .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(label), Modifier.weight(1f))
+        Switch(checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+@Composable
+private fun TwoChoices(
+    selected: Boolean,
+    labels: List<Pair<Boolean, Int>>,
+    enabled: Boolean = true,
+    onSelect: (Boolean) -> Unit,
+) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        labels.forEachIndexed { index, (value, label) ->
+            SegmentedButton(
+                selected = selected == value,
+                onClick = { onSelect(value) },
+                shape = SegmentedButtonDefaults.itemShape(index, labels.size),
+                enabled = enabled,
+            ) { Text(stringResource(label)) }
+        }
+    }
+}

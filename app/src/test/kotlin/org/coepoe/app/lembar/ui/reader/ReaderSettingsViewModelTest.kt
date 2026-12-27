@@ -5,6 +5,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.IOException
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,12 +53,22 @@ class ReaderSettingsViewModelTest {
         job.cancelAndJoin()
     }
 
+    private fun viewModel(
+        store: DataStore<Preferences>,
+        book: String = "b1",
+    ) = ReaderSettingsViewModel(SavedStateHandle(mapOf("id" to book, "title" to "Judul")), store)
+
+    private suspend fun ReaderSettingsViewModel.loaded(): ReaderSettings {
+        awaitThat { settings.value != null }
+        return checkNotNull(settings.value)
+    }
+
     @Test
     fun `scrolls at first and remembers another choice`() =
         runBlocking {
             withStore { store ->
-                val settings = ReaderSettingsViewModel(store)
-                awaitThat { settings.scroll.value == true }
+                val settings = viewModel(store)
+                awaitThat { settings.settings.value?.scroll == true }
                 settings.setScroll(false)
                 awaitThat {
                     store.data
@@ -65,8 +78,41 @@ class ReaderSettingsViewModelTest {
                 }
             }
             withStore { store ->
-                val settings = ReaderSettingsViewModel(store)
-                awaitThat { settings.scroll.value == false }
+                val settings = viewModel(store)
+                awaitThat { settings.settings.value?.scroll == false }
+            }
+        }
+
+    @Test
+    fun `a book keeps its own typography until that is turned off`() =
+        runBlocking {
+            val shared = ReaderTypography(fontSize = 120)
+            val own = shared.copy(font = ReaderFont.BOOK, publisherStyles = false)
+            withStore { store ->
+                val settings = viewModel(store)
+                assertEquals(ReaderTypography(), settings.loaded().typography)
+                settings.setTypography(shared)
+                settings.setBookOnly(true)
+                assertEquals(shared, settings.loaded().typography)
+                settings.setTypography(own)
+                awaitThat { viewModel(store).loaded().ofBook == own }
+            }
+            withStore { store ->
+                assertEquals(shared, viewModel(store, book = "b2").loaded().typography)
+                val settings = viewModel(store)
+                assertEquals(ReaderSettings(shared = shared, ofBook = own), settings.loaded())
+                settings.setBookOnly(false)
+                assertEquals(shared, settings.loaded().typography)
+                awaitThat { viewModel(store).loaded().ofBook == null }
+            }
+        }
+
+    @Test
+    fun `starts with the defaults when the stored typography is damaged`() =
+        runBlocking {
+            withStore { store ->
+                store.edit { it[stringPreferencesKey("reader_typography")] = """{"font":"GONE"}""" }
+                assertEquals(ReaderTypography(), viewModel(store).loaded().typography)
             }
         }
 
@@ -80,10 +126,10 @@ class ReaderSettingsViewModelTest {
                     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
                         throw IOException("disk full")
                 }
-            val settings = ReaderSettingsViewModel(broken)
-            awaitThat { settings.scroll.value == true }
+            val settings = viewModel(broken)
+            awaitThat { settings.settings.value?.scroll == true }
             settings.setScroll(false)
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(false, settings.scroll.value)
+            assertEquals(false, settings.settings.value?.scroll)
         }
 }

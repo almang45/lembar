@@ -185,4 +185,4 @@ Actions secrets yang dibutuhkan (nilai tidak pernah di repo):
 
 ## Lisensi
 
-[Apache License 2.0](LICENSE). Font Plus Jakarta Sans memakai [SIL Open Font License 1.1](licenses/PlusJakartaSans-OFL.txt).
+[Apache License 2.0](LICENSE). Font Plus Jakarta Sans memakai [SIL Open Font License 1.1](licenses/PlusJakartaSans-OFL.txt), begitu juga [Literata](licenses/Literata-OFL.txt) (subset huruf Latin).
