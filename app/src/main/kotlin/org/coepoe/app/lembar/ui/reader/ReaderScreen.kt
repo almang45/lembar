@@ -49,10 +49,11 @@ fun ReaderScreen(
     onOpenSources: () -> Unit,
     viewModel: ReaderViewModel = hiltViewModel(),
     settings: ReaderSettingsViewModel = hiltViewModel(),
+    define: DefineViewModel = hiltViewModel(),
 ) {
     val shownSettings by settings.settings.collectAsStateWithLifecycle()
     ReaderColors(shownSettings?.typography?.theme) {
-        ReaderContent(onBack, onOpenSources, viewModel, settings, shownSettings)
+        ReaderContent(onBack, onOpenSources, viewModel, settings, define, shownSettings)
     }
 }
 
@@ -62,10 +63,12 @@ private fun ReaderContent(
     onOpenSources: () -> Unit,
     viewModel: ReaderViewModel,
     settings: ReaderSettingsViewModel,
+    define: DefineViewModel,
     shownSettings: ReaderSettings?,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val locator by viewModel.locator.collectAsStateWithLifecycle()
+    val definition by define.state.collectAsStateWithLifecycle()
     var panelOpen by rememberSaveable { mutableStateOf(false) }
     var chromeWanted by rememberSaveable { mutableStateOf(true) }
     val ready = state as? ReaderState.Ready
@@ -104,6 +107,7 @@ private fun ReaderContent(
                             // The bars cover the first and last lines of a page.
                             onPageTurned = { chromeWanted = false },
                             onAccessLost = viewModel::onAccessLost,
+                            onDefine = define::define,
                             // Readium itself only keeps clear of a cutout at the top and bottom.
                             modifier =
                                 Modifier
@@ -124,6 +128,14 @@ private fun ReaderContent(
             }
             shownSettings?.takeIf { hasPanel && panelOpen }?.let {
                 ReaderPanel(it, settings, onDismiss = { panelOpen = false })
+            }
+            definition?.let {
+                DefineSheet(
+                    state = it,
+                    theme = shownSettings?.typography?.theme ?: ReaderTheme.LIGHT,
+                    onRetry = { define.define(it.selection) },
+                    onDismiss = define::close,
+                )
             }
         }
     }

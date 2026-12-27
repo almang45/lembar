@@ -73,6 +73,13 @@
     <string name="reader_hyphens">Hyphenation</string>
     <string name="reader_error">This book cannot be opened: the file is gone or damaged, or access to its folder was revoked.</string>
     <string name="reader_open_sources">Open sources</string>
+    <string name="selection_define">Define</string>
+    <string name="selection_translate">Translate</string>
+    <string name="selection_share">Share</string>
+    <string name="define_not_found">No definition found.</string>
+    <string name="define_failed">The dictionary cannot be reached. Check your connection and try again.</string>
+    <string name="define_retry">Try again</string>
+    <string name="define_source">From Wiktionary (CC BY-SA 3.0), via dictionaryapi.dev</string>
     <string name="edit">Edit</string>
     <string name="edit_named">Edit %1$s</string>
     <string name="edit_title">Edit details</string>

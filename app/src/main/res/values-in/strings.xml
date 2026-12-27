@@ -73,6 +73,13 @@
     <string name="reader_hyphens">Pemenggalan kata</string>
     <string name="reader_error">Buku tidak bisa dibuka: file hilang atau rusak, atau izin foldernya dicabut.</string>
     <string name="reader_open_sources">Buka sumber</string>
+    <string name="selection_define">Arti</string>
+    <string name="selection_translate">Terjemahkan</string>
+    <string name="selection_share">Bagikan</string>
+    <string name="define_not_found">Arti tidak ditemukan.</string>
+    <string name="define_failed">Kamus tidak bisa dihubungi. Periksa koneksi, lalu coba lagi.</string>
+    <string name="define_retry">Coba lagi</string>
+    <string name="define_source">Dari Wiktionary (CC BY-SA 3.0), lewat dictionaryapi.dev</string>
     <string name="edit">Edit</string>
     <string name="edit_named">Edit %1$s</string>
     <string name="edit_title">Edit detail</string>

@@ -10,7 +10,7 @@ import javax.xml.xpath.XPathFactory
 class ManifestQueriesTest {
     // Robolectric does not enforce package visibility, so read the merged manifest AGP points unit tests at.
     @Test
-    fun `apps that process selected text are visible`() {
+    fun `Google Translate is the only visible app that takes selected text`() {
         val config = Properties()
         checkNotNull(javaClass.getResourceAsStream("/com/android/tools/test_config.properties")).use(config::load)
         val manifest =
@@ -19,9 +19,14 @@ class ManifestQueriesTest {
                 .newDocumentBuilder()
                 .parse(File(config.getProperty("android_merged_manifest")))
 
-        val query =
-            "count(/manifest/queries/intent[action/@*[name()='android:name']='android.intent.action.PROCESS_TEXT'" +
-                " and data/@*[name()='android:mimeType']='text/plain'])"
-        assertEquals("1", XPathFactory.newInstance().newXPath().evaluate(query, manifest))
+        fun count(query: String) = XPathFactory.newInstance().newXPath().evaluate("count($query)", manifest)
+        assertEquals(
+            "1",
+            count("/manifest/queries/package[@*[name()='android:name']='com.google.android.apps.translate']"),
+        )
+        assertEquals(
+            "0",
+            count("/manifest/queries/intent[action/@*[name()='android:name']='android.intent.action.PROCESS_TEXT']"),
+        )
     }
 }

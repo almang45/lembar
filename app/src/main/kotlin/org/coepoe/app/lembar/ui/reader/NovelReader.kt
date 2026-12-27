@@ -17,6 +17,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.allViews
 import androidx.core.view.isVisible
@@ -42,6 +43,7 @@ import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.navigator.util.DirectionalNavigationAdapter
 import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Layout
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.html.cssSelector
@@ -94,6 +96,7 @@ fun NovelReader(
     onCenterTap: () -> Unit,
     onPageTurned: () -> Unit,
     onAccessLost: () -> Unit,
+    onDefine: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val fragments = FragmentManager.findFragmentManager(LocalView.current)
@@ -102,18 +105,38 @@ fun NovelReader(
     val currentOnCenterTap by rememberUpdatedState(onCenterTap)
     val currentOnPageTurned by rememberUpdatedState(onPageTurned)
     val currentOnAccessLost by rememberUpdatedState(onAccessLost)
+    val currentOnDefine by rememberUpdatedState(onDefine)
+    val context = LocalContext.current
 
     key(publication) {
         val steps = remember { ChapterSteps() }
         val layout = remember { PageLayout(preferences, steps) }
+        var currentNavigator by remember { mutableStateOf<EpubNavigatorFragment?>(null) }
+        val selectionMenu =
+            SelectionMenu(context) { action ->
+                currentNavigator?.run {
+                    lifecycleScope.launch {
+                        val text = takeSelection() ?: return@launch
+                        when (action) {
+                            SelectionAction.DEFINE -> currentOnDefine(text)
+                            SelectionAction.TRANSLATE -> context.translate(text)
+                            SelectionAction.COPY -> context.copy(text)
+                            SelectionAction.SHARE -> context.share(text)
+                        }
+                    }
+                }
+            }
         // Effects run in composition order: the factory is there before AndroidFragment needs it.
         DisposableEffect(fragments) {
             layout.applied = preferences
             fragments.fragmentFactory =
-                navigatorFactory(publication, preferences, initialLocator()) { currentOnAccessLost() }
-            onDispose { fragments.fragmentFactory = EpubNavigatorFragment.createDummyFactory() }
+                navigatorFactory(publication, preferences, initialLocator(), selectionMenu) { currentOnAccessLost() }
+            fragments.registerFragmentLifecycleCallbacks(OfflinePages, true)
+            onDispose {
+                fragments.unregisterFragmentLifecycleCallbacks(OfflinePages)
+                fragments.fragmentFactory = EpubNavigatorFragment.createDummyFactory()
+            }
         }
-        var currentNavigator by remember { mutableStateOf<EpubNavigatorFragment?>(null) }
         // Since the last layout: the locator also changes when a chapter has loaded, which turns no page.
         var touched by remember { mutableStateOf(false) }
         val touch = Modifier.onTouch { if (currentNavigator?.shownPages()?.any() == true) touched = true }
@@ -197,6 +220,7 @@ private fun navigatorFactory(
     publication: Publication,
     preferences: EpubPreferences,
     initialLocator: Locator?,
+    selectionMenu: SelectionMenu,
     onAccessLost: () -> Unit,
 ) = EpubNavigatorFactory(publication).createFragmentFactory(
     initialLocator = initialLocator,
@@ -208,6 +232,8 @@ private fun navigatorFactory(
                 readiumCssRsProperties = READIUM_CSS_RS,
                 // ChapterSwipe does it: Readium takes a slanted scroll for a swipe.
                 disablePageTurnsWhileScrolling = true,
+                // Readium cannot read the selection of a fixed layout, which keeps the menu of the web view.
+                selectionActionModeCallback = selectionMenu.takeIf { publication.metadata.layout != Layout.FIXED },
             ).apply { addFonts() },
 )
 

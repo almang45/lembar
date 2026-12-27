@@ -3,6 +3,7 @@ package org.coepoe.app.lembar.ui.reader
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,14 +42,31 @@ private val FONT_SIZES = 50..300 step 10
 private val MARGINS = 0..400 step 50
 private val LINE_HEIGHTS = 100..250 step 10
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReaderPanel(
     settings: ReaderSettings,
     viewModel: ReaderSettingsViewModel,
     onDismiss: () -> Unit,
 ) {
-    val lightBars = !settings.typography.theme.isDark
+    ReaderSheet(settings.typography.theme, onDismiss) {
+        TwoChoices(
+            selected = settings.scroll,
+            labels = listOf(true to R.string.reader_mode_scroll, false to R.string.reader_mode_pages),
+            onSelect = viewModel::setScroll,
+        )
+        SwitchRow(R.string.reader_typography_book_only, settings.ofBook != null, onChange = viewModel::setBookOnly)
+        TypographyControls(settings.typography, viewModel::setTypography)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReaderSheet(
+    theme: ReaderTheme,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val lightBars = !theme.isDark
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         // Its own guess is dark icons for grey text, also on black.
@@ -61,15 +79,8 @@ internal fun ReaderPanel(
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TwoChoices(
-                selected = settings.scroll,
-                labels = listOf(true to R.string.reader_mode_scroll, false to R.string.reader_mode_pages),
-                onSelect = viewModel::setScroll,
-            )
-            SwitchRow(R.string.reader_typography_book_only, settings.ofBook != null, onChange = viewModel::setBookOnly)
-            TypographyControls(settings.typography, viewModel::setTypography)
-        }
+            content = content,
+        )
     }
 }
 
