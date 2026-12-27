@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -47,12 +48,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.coepoe.app.lembar.R
 import org.coepoe.app.lembar.ui.common.LembarTopBar
+import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Layout
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.indexOfFirstWithHref
+import org.readium.r2.shared.publication.services.search.isSearchable
 
-private enum class OpenSheet { CONTENTS, DISPLAY }
+private enum class OpenSheet { CONTENTS, SEARCH, DISPLAY }
 
 @Composable
 fun ReaderScreen(
@@ -62,10 +65,11 @@ fun ReaderScreen(
     settings: ReaderSettingsViewModel = hiltViewModel(),
     define: DefineViewModel = hiltViewModel(),
     bookmarks: BookmarksViewModel = hiltViewModel(),
+    search: SearchViewModel = hiltViewModel(),
 ) {
     val shownSettings by settings.settings.collectAsStateWithLifecycle()
     ReaderColors(shownSettings?.typography?.theme) {
-        ReaderContent(onBack, onOpenSources, viewModel, settings, define, bookmarks, shownSettings)
+        ReaderContent(onBack, onOpenSources, viewModel, settings, define, bookmarks, search, shownSettings)
     }
 }
 
@@ -77,6 +81,7 @@ private fun ReaderContent(
     settings: ReaderSettingsViewModel,
     define: DefineViewModel,
     bookmarks: BookmarksViewModel,
+    search: SearchViewModel,
     shownSettings: ReaderSettings?,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -85,6 +90,7 @@ private fun ReaderContent(
     var chromeWanted by rememberSaveable { mutableStateOf(true) }
     val ready = state as? ReaderState.Ready
     val page = remember(ready) { ShownPage() }
+    val highlight by search.shown.collectAsStateWithLifecycle()
     // Without pages there is nothing to tap that would bring the chrome back.
     val chromeVisible = chromeWanted || ready == null
 
@@ -93,6 +99,7 @@ private fun ReaderContent(
         onPauseOrDispose { viewModel.onPause() }
     }
     if (!chromeVisible) HideSystemBars()
+    LaunchedEffect(page.navigator, highlight) { page.highlight(highlight) }
 
     Surface(Modifier.fillMaxSize()) {
         Box {
@@ -114,6 +121,7 @@ private fun ReaderContent(
                     book = ready,
                     locator = locator,
                     bookmarks = bookmarks,
+                    search = search,
                     page = page,
                     shownSettings = shownSettings,
                     settings = settings,
@@ -121,6 +129,7 @@ private fun ReaderContent(
                         sheet = null
                         // The bars would cover the place.
                         chromeWanted = false
+                        search.onJump(it)
                         viewModel.jumpTo(it)
                     },
                     onDismiss = { sheet = null },
@@ -178,6 +187,7 @@ private fun BoxScope.ReaderPages(
 }
 
 /** Over the pages; the bottom one only when there are any. */
+@OptIn(ExperimentalReadiumApi::class)
 @Composable
 private fun BoxScope.ReaderBars(
     visible: Boolean,
@@ -191,6 +201,11 @@ private fun BoxScope.ReaderBars(
 ) {
     AnimatedVisibility(visible, Modifier.align(Alignment.TopCenter)) {
         LembarTopBar(title, onBack) {
+            if (book?.publication?.isSearchable == true) {
+                IconButton(onClick = { onOpen(OpenSheet.SEARCH) }) {
+                    Icon(painterResource(R.drawable.ic_search), stringResource(R.string.reader_search))
+                }
+            }
             if (book != null) locator?.let { BookmarkButton(bookmarks, it, page) }
         }
     }
@@ -205,6 +220,7 @@ private fun ReaderSheets(
     book: ReaderState.Ready,
     locator: Locator?,
     bookmarks: BookmarksViewModel,
+    search: SearchViewModel,
     page: ShownPage,
     shownSettings: ReaderSettings,
     settings: ReaderSettingsViewModel,
@@ -219,6 +235,16 @@ private fun ReaderSheets(
                 chapter = locator?.let { book.publication.chapterOf(it) },
                 page = page,
                 theme = shownSettings.typography.theme,
+                onJump = onJump,
+                onDismiss = onDismiss,
+            )
+        }
+
+        OpenSheet.SEARCH -> {
+            SearchSheet(
+                viewModel = search,
+                theme = shownSettings.typography.theme,
+                onSearch = { search.search(book.publication, it) },
                 onJump = onJump,
                 onDismiss = onDismiss,
             )

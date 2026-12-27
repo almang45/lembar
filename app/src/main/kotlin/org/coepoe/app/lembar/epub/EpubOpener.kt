@@ -69,7 +69,10 @@ class EpubOpener
                 val asset = retriever.retrieve(content).getOrElse { return failed(it) }
                 val opened =
                     opener
-                        .open(asset, allowUserInteraction = false, onCreatePublication = { keepOffline() })
+                        .open(asset, allowUserInteraction = false, onCreatePublication = {
+                            keepOffline()
+                            limitSearch()
+                        })
                         .getOrElse { failed(it) }
                         ?.ifShowable()
                 // Cached by Readium: the navigator asks for them on the main thread.

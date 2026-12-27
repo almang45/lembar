@@ -25,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -281,7 +282,7 @@ class LibraryScreensTest {
 
     @OptIn(InternalReadiumApi::class)
     @Test
-    fun `entry of the contents and bookmark open their chapter`() {
+    fun `entry of the contents, bookmark and search hit open their chapter`() {
         addBook()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")
@@ -317,6 +318,15 @@ class LibraryScreensTest {
             awaitText("50% · Three")
             compose.onNodeWithContentDescription("Remove bookmark").performClick()
             compose.waitUntilAtLeastOneExists(hasContentDescription("Add bookmark"), TIMEOUT_MS)
+
+            compose.onNodeWithContentDescription("Search").performClick()
+            awaitText("Search in this book")
+            compose.onNodeWithText("Search in this book").performTextInput("x")
+            compose.onNodeWithText("Search in this book").performImeAction()
+            click("42%")
+            compose.waitUntilDoesNotExist(hasText("Search in this book"), TIMEOUT_MS)
+            compose.onRoot().performTouchInput { click(center) }
+            awaitText("42% · Chapter 2 of 4")
         }
     }
 

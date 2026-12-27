@@ -115,6 +115,8 @@ internal fun offlinePage(
         if (it.localName() == "script") it.remove() else it.unwrap()
     }
     document.allElements.forEach { it.removeAttr("srcdoc") }
+    // Then written with an end tag: Readium's search reads the page as HTML, where all that follows would be in them.
+    document.select("title, style, textarea, iframe").filter { it.childNodeSize() == 0 }.forEach { it.appendText("") }
     if (!isXml) document.toXml()
 
     val html = document.children().firstOrNull { it.tagName() == "html" } ?: document.wrapped()

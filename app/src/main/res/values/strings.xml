@@ -55,6 +55,11 @@
     <string name="reader_bookmarks_empty">No bookmarks in this book yet.</string>
     <string name="reader_bookmark_add">Add bookmark</string>
     <string name="reader_bookmark_remove">Remove bookmark</string>
+    <string name="reader_search">Search</string>
+    <string name="reader_search_label">Search in this book</string>
+    <string name="reader_search_nothing">Nothing found.</string>
+    <string name="reader_search_limited">Only the first %1$d results are shown.</string>
+    <string name="reader_search_failed">The search stopped: the book could not be read.</string>
     <string name="reader_display">Display</string>
     <string name="reader_mode_scroll">Scroll</string>
     <string name="reader_mode_pages">Pages</string>
