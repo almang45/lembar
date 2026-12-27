@@ -27,7 +27,7 @@ internal fun NavigatorFragments(
     }
 }
 
-/** Books stay offline: a page could tell its server who reads it. The dictionary needs the INTERNET permission. */
+/** What the pages of EpubOpener still ask for. The INTERNET permission, for the dictionary, turned this off. */
 private object OfflinePages : FragmentManager.FragmentLifecycleCallbacks() {
     override fun onFragmentViewCreated(
         fm: FragmentManager,

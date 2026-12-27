@@ -142,7 +142,7 @@ Untuk memperbarui buku, timpa file dengan nama yang sama. Pilih satu opsi per fo
 
 Di buku dengan tata letak biasa (bukan fixed layout), menu seleksi teks berisi **Arti**, **Terjemahkan** (hanya kalau Google Translate terpasang), **Salin**, dan **Bagikan**.
 
-**Arti** adalah satu-satunya fitur yang memakai izin `INTERNET`. Setelah diketuk, hanya kata yang diseleksi (tanpa tanda baca di tepinya) yang dikirim lewat HTTPS ke kamus bahasa Inggris [dictionaryapi.dev](https://dictionaryapi.dev), tanpa judul buku, posisi baca, atau data lain; seperti pada koneksi apa pun, server melihat alamat IP. Seleksi lebih dari tiga kata tidak dikirim dan tampil sebagai "tidak ditemukan". Kata itu tidak dicatat di log. Halaman buku sendiri tetap tidak boleh memuat apa pun dari jaringan.
+**Arti** adalah satu-satunya fitur yang memakai izin `INTERNET`. Setelah diketuk, hanya kata yang diseleksi (tanpa tanda baca di tepinya) yang dikirim lewat HTTPS ke kamus bahasa Inggris [dictionaryapi.dev](https://dictionaryapi.dev), tanpa judul buku, posisi baca, atau data lain; seperti pada koneksi apa pun, server melihat alamat IP. Seleksi lebih dari tiga kata tidak dikirim dan tampil sebagai "tidak ditemukan". Kata itu tidak dicatat di log. Halaman buku sendiri tetap offline: skrip dari buku dan tautan yang membuka koneksi (misalnya `preconnect`) dibuang, Content-Security-Policy hanya mengizinkan skrip Readium, dan WebView memblokir unduhan. Akibatnya, buku interaktif yang bergantung pada JavaScript tampil tanpa interaksinya.
 
 **Terjemahkan** dan **Bagikan** memberikan teks yang diseleksi ke app yang dipilih.
 
