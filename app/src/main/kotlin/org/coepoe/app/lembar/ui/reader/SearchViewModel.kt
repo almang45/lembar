@@ -68,7 +68,8 @@ class SearchViewModel
         }
 
         fun onJump(target: Locator) {
-            _shown.value = target.takeIf { _state.value?.hits.orEmpty().any { hit -> hit.locator == it } }
+            val hits = _state.value?.hits.orEmpty()
+            _shown.value = target.takeIf { hits.any { hit -> hit.locator == it } }
         }
     }
 
