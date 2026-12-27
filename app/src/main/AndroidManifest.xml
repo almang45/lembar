@@ -4,12 +4,12 @@
     <!-- Scan progress; the scan itself runs without it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Without it Android 11+ hides Google Translate and the like from the text selection menu. -->
+    <!-- Only for the dictionary. Books stay offline, see epub/OfflinePages. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Without it Android 11+ hides Google Translate from the reader, which offers it for selected text. -->
     <queries>
-        <intent>
-            <action android:name="android.intent.action.PROCESS_TEXT" />
-            <data android:mimeType="text/plain" />
-        </intent>
+        <package android:name="com.google.android.apps.translate" />
     </queries>
 
     <application

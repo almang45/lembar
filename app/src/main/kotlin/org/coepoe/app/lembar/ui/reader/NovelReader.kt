@@ -5,7 +5,6 @@ import android.webkit.WebView
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -42,6 +41,7 @@ import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.navigator.util.DirectionalNavigationAdapter
 import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Layout
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.html.cssSelector
@@ -94,6 +94,7 @@ fun NovelReader(
     onCenterTap: () -> Unit,
     onPageTurned: () -> Unit,
     onAccessLost: () -> Unit,
+    onDefine: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val fragments = FragmentManager.findFragmentManager(LocalView.current)
@@ -106,14 +107,13 @@ fun NovelReader(
     key(publication) {
         val steps = remember { ChapterSteps() }
         val layout = remember { PageLayout(preferences, steps) }
-        // Effects run in composition order: the factory is there before AndroidFragment needs it.
-        DisposableEffect(fragments) {
-            layout.applied = preferences
-            fragments.fragmentFactory =
-                navigatorFactory(publication, preferences, initialLocator()) { currentOnAccessLost() }
-            onDispose { fragments.fragmentFactory = EpubNavigatorFragment.createDummyFactory() }
-        }
         var currentNavigator by remember { mutableStateOf<EpubNavigatorFragment?>(null) }
+        val selectionMenu = selectionMenu({ currentNavigator }, onDefine)
+        // Effects run in composition order: the factory is there before AndroidFragment needs it.
+        NavigatorFragments(fragments) {
+            layout.applied = preferences
+            navigatorFactory(publication, preferences, initialLocator(), selectionMenu) { currentOnAccessLost() }
+        }
         // Since the last layout: the locator also changes when a chapter has loaded, which turns no page.
         var touched by remember { mutableStateOf(false) }
         val touch = Modifier.onTouch { if (currentNavigator?.shownPages()?.any() == true) touched = true }
@@ -197,6 +197,7 @@ private fun navigatorFactory(
     publication: Publication,
     preferences: EpubPreferences,
     initialLocator: Locator?,
+    selectionMenu: SelectionMenu,
     onAccessLost: () -> Unit,
 ) = EpubNavigatorFactory(publication).createFragmentFactory(
     initialLocator = initialLocator,
@@ -208,6 +209,8 @@ private fun navigatorFactory(
                 readiumCssRsProperties = READIUM_CSS_RS,
                 // ChapterSwipe does it: Readium takes a slanted scroll for a swipe.
                 disablePageTurnsWhileScrolling = true,
+                // Readium cannot read the selection of a fixed layout, which keeps the menu of the web view.
+                selectionActionModeCallback = selectionMenu.takeIf { publication.metadata.layout != Layout.FIXED },
             ).apply { addFonts() },
 )
 

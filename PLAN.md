@@ -353,7 +353,7 @@ Ditunda ke Later: double-page spread, crop border otomatis, thumbnail strip (I2 
 **Selesai kalau:** webtoon 800×30.000 px tidak OOM di HP sendiri; lompat ke halaman 200 dari CBZ 300 halaman < 500 ms; progress bertahan setelah app di-kill.
 
 ### F4. Anotasi, organisasi, backup (2 minggu) → v0.3
-1. Highlight 4 warna + note lewat Readium Decorations; action mode custom: Highlight, Note, Copy, Share, plus Define/Translate lewat `ACTION_PROCESS_TEXT`.
+1. Highlight 4 warna + note lewat Readium Decorations; tambah Highlight dan Note ke menu seleksi yang sudah berisi Define (dictionaryapi.dev), Translate, Copy, Share (#92).
 2. Layar Annotations (global + per buku), export Markdown dan JSON.
 3. Collections, tag, filter library berdasarkan keduanya.
 4. Backup: zip berisi dump JSON semua tabel + preferensi, tanpa rahasia. Restore = timpa setelah konfirmasi, divalidasi versi skema.

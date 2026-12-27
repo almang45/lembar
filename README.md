@@ -138,6 +138,14 @@ Untuk memperbarui buku, timpa file dengan nama yang sama. Pilih satu opsi per fo
 - Syncthing menulis ke file sementara `.syncthing.<nama>.tmp` dan baru mengganti namanya setelah lengkap. Lembar melewati file itu, jadi buku baru muncul setelah sinkronisasi selesai; tunggu **Up to Date**, lalu **Pindai**.
 - `adb push` dan MTP bisa menulis langsung ke nama akhir, jadi file yang baru tersalin sebagian bisa gagal dibaca. Tunggu salinan selesai, lalu **Pindai**.
 
+## Arti kata dan jaringan
+
+Di buku dengan tata letak biasa (bukan fixed layout), menu seleksi teks berisi **Arti**, **Terjemahkan** (hanya kalau Google Translate terpasang), **Salin**, dan **Bagikan**.
+
+**Arti** adalah satu-satunya fitur yang memakai izin `INTERNET`. Setelah diketuk, hanya kata yang diseleksi (tanpa tanda baca di tepinya) yang dikirim lewat HTTPS ke kamus bahasa Inggris [dictionaryapi.dev](https://dictionaryapi.dev), tanpa judul buku, posisi baca, atau data lain; seperti pada koneksi apa pun, server melihat alamat IP. Seleksi lebih dari tiga kata tidak dikirim dan tampil sebagai "tidak ditemukan". Kata itu tidak dicatat di log. Halaman buku sendiri tetap offline: skrip dari buku dan tautan yang membuka koneksi (misalnya `preconnect`) dibuang, Content-Security-Policy hanya mengizinkan skrip Readium, dan WebView memblokir unduhan. Akibatnya, buku interaktif yang bergantung pada JavaScript tampil tanpa interaksinya.
+
+**Terjemahkan** dan **Bagikan** memberikan teks yang diseleksi ke app yang dipilih.
+
 ## Log
 
 Timber menulis satu objek JSON per baris (`ts`, `level`, `tag`, `msg`, `thread`, `error`) ke `files/logs/lembar.log` di storage internal app, maksimal 1 MB, lalu digulir ke `lembar.log.1` (jadi paling banyak 2 file). Build debug juga ke logcat; build release tidak mencatat level VERBOSE/DEBUG. Tidak ada analytics atau crash reporter pihak ketiga, dan log tidak boleh memuat rahasia (token, Auth Key, header, URL server).

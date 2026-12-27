@@ -1,6 +1,7 @@
 package org.coepoe.app.lembar.ui
 
 import android.os.Looper
+import android.webkit.WebView
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.ui.geometry.Offset
@@ -215,6 +216,13 @@ class LibraryScreensTest {
                     current == index
                 }
             awaitChapter(0)
+            scenario.onActivity { activity ->
+                val pages =
+                    activity.window.decorView.allViews
+                        .filterIsInstance<WebView>()
+                        .toList()
+                assertEquals(setOf(true), pages.map { it.settings.blockNetworkLoads }.toSet())
+            }
             compose.onRoot().performTouchInput {
                 down(centerRight - Offset(20f, 0f))
                 moveTo(centerLeft)
