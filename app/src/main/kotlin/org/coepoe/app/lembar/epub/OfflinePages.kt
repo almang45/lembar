@@ -69,8 +69,7 @@ private class OfflineContainer(
     private val pages: Map<Url, MediaType?>,
 ) : Container<Resource> by container {
     override fun get(url: Url): Resource? {
-        if (url.path?.substringAfterLast('/') in READIUM_SCRIPTS) return null
-        val resource = container[url]
+        val resource = container[url].takeUnless { url.path?.substringAfterLast('/') in READIUM_SCRIPTS }
         val type = pages[url.file()] ?: return resource
         return resource?.map { Try.success(offlinePage(it, isXml = type != MediaType.HTML)) }
     }

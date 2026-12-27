@@ -39,7 +39,7 @@ class OfflinePagesTest {
     private fun assertPolicyFirst(page: String) {
         val head = page.substringAfter("<head>")
         assertTrue(page, page.startsWith("\uFEFF<!DOCTYPE html><html"))
-        assertTrue(page, head.startsWith("<meta http-equiv=\"x-dns-prefetch-control\" content=\"off\""))
+        assertTrue(page, head.startsWith("""<meta http-equiv="x-dns-prefetch-control" content="off""""))
         assertTrue(page, head.substringAfter('>').startsWith("<meta http-equiv=\"Content-Security-Policy\""))
         assertEquals(page, 1, page.split("<head>").size - 1)
     }
