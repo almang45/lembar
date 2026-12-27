@@ -4,6 +4,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -77,8 +78,6 @@ private fun ReaderContent(
     val page = remember(ready) { ShownPage() }
     // Without pages there is nothing to tap that would bring the chrome back.
     val chromeVisible = chromeWanted || ready == null
-    // A fixed layout is always shown in pages.
-    val hasPanel = ready != null && ready.publication.metadata.layout != Layout.FIXED
 
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
@@ -122,66 +121,101 @@ private fun ReaderContent(
                     }
                 }
             }
-            AnimatedVisibility(chromeVisible, Modifier.align(Alignment.TopCenter)) {
-                LembarTopBar(viewModel.title, onBack)
-            }
-            AnimatedVisibility(
-                visible = chromeVisible && ready != null,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                ReaderBottomBar(ready?.publication, locator, hasPanel, onOpen = { sheet = it })
-            }
+            ReaderBars(chromeVisible, viewModel.title, onBack, ready, locator, onOpen = { sheet = it })
             if (ready != null && shownSettings != null) {
-                when (sheet) {
-                    OpenSheet.CONTENTS -> {
-                        ContentsSheet(
-                            contents = ready.contents,
-                            chapter = locator?.let { ready.publication.chapterOf(it) },
-                            page = page,
-                            theme = shownSettings.typography.theme,
-                            onJump = {
-                                sheet = null
-                                // The bars would cover the place.
-                                chromeWanted = false
-                                viewModel.jumpTo(it)
-                            },
-                            onDismiss = { sheet = null },
-                        )
-                    }
-
-                    OpenSheet.DISPLAY -> {
-                        if (hasPanel) ReaderPanel(shownSettings, settings, onDismiss = { sheet = null })
-                    }
-
-                    null -> {}
-                }
+                ReaderSheets(
+                    open = sheet,
+                    book = ready,
+                    locator = locator,
+                    page = page,
+                    shownSettings = shownSettings,
+                    settings = settings,
+                    onJump = {
+                        sheet = null
+                        // The bars would cover the place.
+                        chromeWanted = false
+                        viewModel.jumpTo(it)
+                    },
+                    onDismiss = { sheet = null },
+                )
             }
             DefineSheet(define, shownSettings?.typography?.theme ?: ReaderTheme.LIGHT)
         }
     }
 }
 
+/** Over the pages; the bottom one only when there are any. */
+@Composable
+private fun BoxScope.ReaderBars(
+    visible: Boolean,
+    title: String,
+    onBack: () -> Unit,
+    book: ReaderState.Ready?,
+    locator: Locator?,
+    onOpen: (OpenSheet) -> Unit,
+) {
+    AnimatedVisibility(visible, Modifier.align(Alignment.TopCenter)) {
+        LembarTopBar(title, onBack)
+    }
+    AnimatedVisibility(visible && book != null, Modifier.align(Alignment.BottomCenter)) {
+        book?.let { ReaderBottomBar(it.publication, locator, onOpen) }
+    }
+}
+
+@Composable
+private fun ReaderSheets(
+    open: OpenSheet?,
+    book: ReaderState.Ready,
+    locator: Locator?,
+    page: ShownPage,
+    shownSettings: ReaderSettings,
+    settings: ReaderSettingsViewModel,
+    onJump: (Locator) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    when (open) {
+        OpenSheet.CONTENTS -> {
+            ContentsSheet(
+                contents = book.contents,
+                chapter = locator?.let { book.publication.chapterOf(it) },
+                page = page,
+                theme = shownSettings.typography.theme,
+                onJump = onJump,
+                onDismiss = onDismiss,
+            )
+        }
+
+        OpenSheet.DISPLAY -> {
+            if (book.publication.hasPanel) ReaderPanel(shownSettings, settings, onDismiss)
+        }
+
+        null -> {}
+    }
+}
+
 @Composable
 private fun ReaderBottomBar(
-    publication: Publication?,
+    publication: Publication,
     locator: Locator?,
-    hasPanel: Boolean,
     onOpen: (OpenSheet) -> Unit,
 ) {
     // The chapters are looked through one by one.
-    val chapter = remember(publication, locator?.href) { locator?.let { publication?.chapterOf(it) } }
+    val chapter = remember(publication, locator?.href) { locator?.let { publication.chapterOf(it) } }
     val progression = locator?.locations?.totalProgression
     BottomAppBar {
         Text(
-            LocalResources.current.progressText(progression, chapter, publication?.readingOrder.orEmpty().size),
+            LocalResources.current.progressText(progression, chapter, publication.readingOrder.size),
             Modifier.weight(1f).padding(horizontal = 16.dp),
         )
         TextButton(onClick = { onOpen(OpenSheet.CONTENTS) }) { Text(stringResource(R.string.reader_contents)) }
-        if (hasPanel) {
+        if (publication.hasPanel) {
             TextButton(onClick = { onOpen(OpenSheet.DISPLAY) }) { Text(stringResource(R.string.reader_display)) }
         }
     }
 }
+
+/** A fixed layout is always shown in pages. */
+private val Publication.hasPanel get() = metadata.layout != Layout.FIXED
 
 private fun Publication.chapterOf(locator: Locator) = readingOrder.indexOfFirstWithHref(locator.href)
 

@@ -7,7 +7,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -35,7 +34,6 @@ import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.locate
 import org.readium.r2.shared.publication.services.locateProgression
-import timber.log.Timber
 import javax.inject.Inject
 
 private const val SAVE_DELAY_MS = 2_000L
@@ -203,19 +201,4 @@ class ReaderViewModel
                 saved = locator
             }
         }
-
-        // Any database failure, e.g. a full disk, must not crash the reader.
-        @Suppress("TooGenericExceptionCaught")
-        private suspend fun <T> orNull(
-            action: String,
-            block: suspend () -> T,
-        ): T? =
-            try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.w("%s failed: %s", action, e.javaClass.simpleName)
-                null
-            }
     }

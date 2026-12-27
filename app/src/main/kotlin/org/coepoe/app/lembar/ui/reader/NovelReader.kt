@@ -178,13 +178,22 @@ fun NovelReader(
                 layout.change(navigator, it)
             }
         }
-        LaunchedEffect(page.navigator) {
-            val navigator = page.navigator ?: return@LaunchedEffect
-            jumps.collect {
-                steps.onJump(publication.readingOrder.indexOfFirstWithHref(it.href))
-                navigator.go(it)
-            }
-        }
+        FollowJumps(jumps, page, publication, steps)
+    }
+}
+
+@OptIn(ExperimentalReadiumApi::class)
+@Composable
+private fun FollowJumps(
+    jumps: Flow<Locator>,
+    page: ShownPage,
+    publication: Publication,
+    steps: ChapterSteps,
+) = LaunchedEffect(page.navigator) {
+    val navigator = page.navigator ?: return@LaunchedEffect
+    jumps.collect {
+        steps.onJump(publication.readingOrder.indexOfFirstWithHref(it.href))
+        navigator.go(it)
     }
 }
 
