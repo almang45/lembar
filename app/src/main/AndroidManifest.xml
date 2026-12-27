@@ -4,7 +4,7 @@
     <!-- Scan progress; the scan itself runs without it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Only for the dictionary. Books stay offline, see OfflinePages. -->
+    <!-- Only for the dictionary. Books stay offline, see NavigatorFragments. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Without it Android 11+ hides Google Translate from the reader, which offers it for selected text. -->

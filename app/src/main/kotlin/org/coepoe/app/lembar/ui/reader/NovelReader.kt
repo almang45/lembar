@@ -5,7 +5,6 @@ import android.webkit.WebView
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -17,7 +16,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.allViews
 import androidx.core.view.isVisible
@@ -26,6 +24,7 @@ import androidx.fragment.app.commitNow
 import androidx.fragment.compose.AndroidFragment
 import androidx.fragment.compose.FragmentState
 import androidx.lifecycle.lifecycleScope
+import kotlin.math.abs
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -53,7 +52,6 @@ import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.content.ContentResolverError
 import org.readium.r2.shared.util.data.ReadError
 import timber.log.Timber
-import kotlin.math.abs
 
 /** Far more than a loaded page needs to answer. */
 private const val PAGE_TIMEOUT_MS = 300L
@@ -105,37 +103,16 @@ fun NovelReader(
     val currentOnCenterTap by rememberUpdatedState(onCenterTap)
     val currentOnPageTurned by rememberUpdatedState(onPageTurned)
     val currentOnAccessLost by rememberUpdatedState(onAccessLost)
-    val currentOnDefine by rememberUpdatedState(onDefine)
-    val context = LocalContext.current
 
     key(publication) {
         val steps = remember { ChapterSteps() }
         val layout = remember { PageLayout(preferences, steps) }
         var currentNavigator by remember { mutableStateOf<EpubNavigatorFragment?>(null) }
-        val selectionMenu =
-            SelectionMenu(context) { action ->
-                currentNavigator?.run {
-                    lifecycleScope.launch {
-                        val text = takeSelection() ?: return@launch
-                        when (action) {
-                            SelectionAction.DEFINE -> currentOnDefine(text)
-                            SelectionAction.TRANSLATE -> context.translate(text)
-                            SelectionAction.COPY -> context.copy(text)
-                            SelectionAction.SHARE -> context.share(text)
-                        }
-                    }
-                }
-            }
+        val selectionMenu = selectionMenu({ currentNavigator }, onDefine)
         // Effects run in composition order: the factory is there before AndroidFragment needs it.
-        DisposableEffect(fragments) {
+        NavigatorFragments(fragments) {
             layout.applied = preferences
-            fragments.fragmentFactory =
-                navigatorFactory(publication, preferences, initialLocator(), selectionMenu) { currentOnAccessLost() }
-            fragments.registerFragmentLifecycleCallbacks(OfflinePages, true)
-            onDispose {
-                fragments.unregisterFragmentLifecycleCallbacks(OfflinePages)
-                fragments.fragmentFactory = EpubNavigatorFragment.createDummyFactory()
-            }
+            navigatorFactory(publication, preferences, initialLocator(), selectionMenu) { currentOnAccessLost() }
         }
         // Since the last layout: the locator also changes when a chapter has loaded, which turns no page.
         var touched by remember { mutableStateOf(false) }

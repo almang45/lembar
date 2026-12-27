@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -18,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.coepoe.app.lembar.R
 import org.coepoe.app.lembar.dictionary.DictionaryEntry
 import org.coepoe.app.lembar.dictionary.Lookup
@@ -26,13 +28,13 @@ import org.coepoe.app.lembar.dictionary.dictionaryWord
 
 @Composable
 internal fun DefineSheet(
-    state: DefineState,
+    viewModel: DefineViewModel,
     theme: ReaderTheme,
-    onRetry: () -> Unit,
-    onDismiss: () -> Unit,
 ) {
+    val shown by viewModel.state.collectAsStateWithLifecycle()
+    val state = shown ?: return
     val context = LocalContext.current
-    ReaderSheet(theme, onDismiss) {
+    ReaderSheet(theme, onDismiss = viewModel::close) {
         if (state.lookup !is Lookup.Found) Title(dictionaryWord(state.selection) ?: state.selection)
         when (val lookup = state.lookup) {
             Lookup.Loading -> {
@@ -54,7 +56,7 @@ internal fun DefineSheet(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state.lookup == Lookup.Failed) {
-                Button(onClick = onRetry) { Text(stringResource(R.string.define_retry)) }
+                Button(onClick = { viewModel.define(state.selection) }) { Text(stringResource(R.string.define_retry)) }
             }
             if (context.canTranslate()) {
                 TextButton(onClick = { context.translate(state.selection) }) {

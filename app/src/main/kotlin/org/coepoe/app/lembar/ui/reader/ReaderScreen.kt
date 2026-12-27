@@ -68,7 +68,6 @@ private fun ReaderContent(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val locator by viewModel.locator.collectAsStateWithLifecycle()
-    val definition by define.state.collectAsStateWithLifecycle()
     var panelOpen by rememberSaveable { mutableStateOf(false) }
     var chromeWanted by rememberSaveable { mutableStateOf(true) }
     val ready = state as? ReaderState.Ready
@@ -129,14 +128,7 @@ private fun ReaderContent(
             shownSettings?.takeIf { hasPanel && panelOpen }?.let {
                 ReaderPanel(it, settings, onDismiss = { panelOpen = false })
             }
-            definition?.let {
-                DefineSheet(
-                    state = it,
-                    theme = shownSettings?.typography?.theme ?: ReaderTheme.LIGHT,
-                    onRetry = { define.define(it.selection) },
-                    onDismiss = define::close,
-                )
-            }
+            DefineSheet(define, shownSettings?.typography?.theme ?: ReaderTheme.LIGHT)
         }
     }
 }

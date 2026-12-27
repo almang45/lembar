@@ -5,16 +5,16 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
-import android.view.View
-import android.webkit.WebView
 import androidx.annotation.StringRes
-import androidx.core.view.allViews
-import androidx.fragment.app.Fragment
-import androidx.fragment.app.FragmentManager
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import org.coepoe.app.lembar.R
 import org.json.JSONTokener
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
@@ -67,6 +67,29 @@ internal class SelectionMenu(
     override fun onDestroyActionMode(mode: ActionMode) = Unit
 }
 
+@OptIn(ExperimentalReadiumApi::class)
+@Composable
+internal fun selectionMenu(
+    navigator: () -> EpubNavigatorFragment?,
+    onDefine: (String) -> Unit,
+): SelectionMenu {
+    val context = LocalContext.current
+    val currentOnDefine by rememberUpdatedState(onDefine)
+    return SelectionMenu(context) { action ->
+        navigator()?.run {
+            lifecycleScope.launch {
+                val text = takeSelection() ?: return@launch
+                when (action) {
+                    SelectionAction.DEFINE -> currentOnDefine(text)
+                    SelectionAction.TRANSLATE -> context.translate(text)
+                    SelectionAction.COPY -> context.copy(text)
+                    SelectionAction.SHARE -> context.share(text)
+                }
+            }
+        }
+    }
+}
+
 /** The selected text, which is then no longer selected. Not Readium's own, which joins the paragraphs. */
 @OptIn(ExperimentalReadiumApi::class)
 internal suspend fun EpubNavigatorFragment.takeSelection(): String? {
@@ -100,14 +123,4 @@ internal fun Context.copy(text: String) =
 internal fun Context.share(text: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     startActivity(Intent.createChooser(send, null))
-}
-
-/** Books stay offline: a page could tell its server who reads it. The dictionary needs the INTERNET permission. */
-internal object OfflinePages : FragmentManager.FragmentLifecycleCallbacks() {
-    override fun onFragmentViewCreated(
-        fm: FragmentManager,
-        f: Fragment,
-        v: View,
-        savedInstanceState: Bundle?,
-    ) = v.allViews.filterIsInstance<WebView>().forEach { it.settings.blockNetworkLoads = true }
 }
