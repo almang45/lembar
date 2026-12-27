@@ -71,7 +71,7 @@ class EpubOpener
                     opener
                         .open(asset, allowUserInteraction = false, onCreatePublication = {
                             keepOffline()
-                            limitSearch()
+                            searchPages()
                         })
                         .getOrElse { failed(it) }
                         ?.ifShowable()

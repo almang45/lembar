@@ -323,10 +323,10 @@ class LibraryScreensTest {
             awaitText("Search in this book")
             compose.onNodeWithText("Search in this book").performTextInput("x")
             compose.onNodeWithText("Search in this book").performImeAction()
-            click("42%")
+            click("35%")
             compose.waitUntilDoesNotExist(hasText("Search in this book"), TIMEOUT_MS)
             compose.onRoot().performTouchInput { click(center) }
-            awaitText("42% · Chapter 2 of 4")
+            awaitText("35% · One")
         }
     }
 

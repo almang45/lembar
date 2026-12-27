@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import org.coepoe.app.lembar.epub.MAX_SEARCH_HITS
+import org.coepoe.app.lembar.epub.tidy
+import org.coepoe.app.lembar.epub.withoutBreaks
 import org.coepoe.app.lembar.source.classNames
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Locator
@@ -102,13 +104,12 @@ private operator fun SearchState.plus(locators: List<Locator>?): SearchState {
 }
 
 internal fun Locator.toHit(): SearchHit {
-    // The page starts with a byte order mark.
-    val before = text.before.orEmpty().trimStart('\uFEFF', ' ')
-    val after = text.after.orEmpty()
+    val before = text.before.orEmpty().tidy().trimStart()
+    val after = text.after.orEmpty().tidy().trimEnd()
     return SearchHit(
-        locator = this,
+        locator = copy(text = text.withoutBreaks()),
         before = if (before.length > MAX_BEFORE) "…" + before.takeLast(MAX_BEFORE) else before,
-        match = text.highlight.orEmpty(),
+        match = text.highlight.orEmpty().tidy(),
         after = if (after.length > MAX_AFTER) after.take(MAX_AFTER) + "…" else after,
     )
 }

@@ -8,7 +8,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.coepoe.app.lembar.epub.MAX_SEARCH_HITS
 import org.coepoe.app.lembar.epub.keepOffline
-import org.coepoe.app.lembar.epub.limitSearch
+import org.coepoe.app.lembar.epub.searchPages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -32,11 +32,15 @@ import org.readium.r2.shared.util.Try
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.data.Container
 import org.readium.r2.shared.util.data.ReadError
+import org.readium.r2.shared.util.getOrElse
 import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.r2.shared.util.resource.InMemoryResource
 import org.readium.r2.shared.util.resource.Resource
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.xml.sax.InputSource
+import java.io.StringReader
+import javax.xml.parsers.DocumentBuilderFactory
 
 private const val TIMEOUT_MS = 20_000L
 
@@ -100,7 +104,7 @@ class SearchViewModelTest {
                 Publication.ServicesBuilder(positions = PerResourcePositionsService.createFactory(MediaType.XHTML)),
             ).apply {
                 keepOffline()
-                limitSearch()
+                searchPages()
             }.build()
     }
 
@@ -144,6 +148,46 @@ class SearchViewModelTest {
             assertEquals(Url("chapter_1.xhtml"), state.hits[0].locator.href)
             val last = state.hits[1].locator
             assertTrue(checkNotNull(last.locations.totalProgression) in 2 / 3.0..1.0)
+        }
+
+    /** As the script of Readium gets it, read by another parser than that of the search. */
+    private suspend fun Publication.servedText(): String {
+        val page = checkNotNull(get(readingOrder[0])).read().getOrElse { error(it.message) }
+        val source = InputSource(StringReader(page.decodeToString().removePrefix("\uFEFF")))
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(source)
+        return document.getElementsByTagName("body").item(0).textContent
+    }
+
+    @Test
+    fun `hits have the exact text of the page, however it is written`() =
+        runBlocking {
+            val spellings =
+                mapOf(
+                    "<p>Di rumah\nbesar itu.</p>" to "rumah\nbesar",
+                    "<p>Di rumah\r\n    besar itu.</p>" to "rumah\n    besar",
+                    "<p>Di rumah&#160;besar itu.</p>" to "rumah\u00A0besar",
+                    "<p>Di ru&#173;mah be\u200Bsar itu.</p>" to "ru\u00ADmah be\u200Bsar",
+                    "<p>Di <i>rumah</i> <b>be</b>sar itu.</p>" to "rumah besar",
+                    "<p>Di rumah<br/>besar itu.</p>" to "rumahbesar",
+                    "<p>Di rumah</p><p>besar itu.</p>" to "rumahbesar",
+                    "<pre>Di rumah  \n besar itu.</pre>" to "rumah  \n besar",
+                    "<style>rumah besar</style><p>Di <![CDATA[rumah]]> besar itu.</p>" to "rumah besar",
+                )
+            // The last one is what Readium would open for all the others, if their text were tidy.
+            val decoy = "<p>Lain: rumah besar.</p>"
+            spellings.forEach { (source, match) ->
+                val book = book(listOf(source + decoy))
+                val page = book.servedText()
+                val hits = book.searchStates("rumah  besar").last().hits
+
+                assertEquals(source, listOf(match, "rumah besar"), hits.map { it.locator.text.highlight })
+                assertEquals(source, setOf("rumah besar"), hits.map { it.match }.toSet())
+                assertTrue(source, hits[0].after.startsWith(" itu. Lain:"))
+                hits.forEach {
+                    val text = it.locator.text
+                    assertTrue(source, page.contains(text.before + text.highlight + text.after))
+                }
+            }
         }
 
     @Test
