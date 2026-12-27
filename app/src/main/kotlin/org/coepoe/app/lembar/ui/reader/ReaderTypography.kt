@@ -49,9 +49,10 @@ internal fun ReaderTypography.toPreferences(scroll: Boolean) =
     EpubPreferences(
         scroll = scroll,
         theme = theme.readium,
-        // Only where they differ: in the light theme a text colour would replace the ones of the book.
-        backgroundColor = theme.page.takeIf { it != theme.readium.backgroundColor }?.let(::Color),
-        textColor = theme.text.takeIf { it != theme.readium.contentColor }?.let(::Color),
+        // Also Readium's own dark colours: without them a link target, as in a title, keeps the black of the book.
+        // Not in the others: light keeps the colours of the book, and links in sepia would lose theirs.
+        backgroundColor = Color(theme.page).takeIf { theme.isDark },
+        textColor = Color(theme.text).takeIf { theme.isDark },
         fontFamily = font.family,
         fontSize = fontSize / PERCENT,
         pageMargins = margins / PERCENT,

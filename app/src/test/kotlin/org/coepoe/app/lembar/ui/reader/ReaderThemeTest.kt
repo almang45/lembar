@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import org.coepoe.app.lembar.ui.theme.fallbackColorScheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,19 @@ class ReaderThemeTest {
     fun `OLED and grey are on pure black`() =
         listOf(ReaderTheme.OLED, ReaderTheme.GREY_ON_BLACK).forEach {
             assertEquals(Color.Black.toArgb(), it.page)
+        }
+
+    @Test
+    fun `OLED sends its colours`() {
+        val oled = ReaderTypography(theme = ReaderTheme.OLED).toPreferences(scroll = true)
+        assertEquals(0xFF000000.toInt(), oled.backgroundColor?.int)
+        assertEquals(0xFFFEFEFE.toInt(), oled.textColor?.int)
+    }
+
+    @Test
+    fun `light and sepia leave the text colour to the book and Readium`() =
+        listOf(ReaderTheme.LIGHT, ReaderTheme.SEPIA).forEach {
+            assertNull(ReaderTypography(theme = it).toPreferences(scroll = true).textColor)
         }
 
     /** KeepPlace waits until the settings of the page differ. */
