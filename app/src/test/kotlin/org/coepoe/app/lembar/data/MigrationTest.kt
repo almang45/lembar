@@ -3,10 +3,12 @@ package org.coepoe.app.lembar.data
 import androidx.room3.Room
 import androidx.room3.testing.MigrationTestHelper
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import androidx.sqlite.execSQL
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,12 +42,36 @@ class MigrationTest {
                 Room
                     .databaseBuilder<LembarDatabase>(instrumentation.targetContext, TEST_DB)
                     .setDriver(AndroidSQLiteDriver())
+                    .addLembarMigrations()
                     .build()
             try {
                 // Opening validates the file against the compiled schema and fails on any drift.
                 assertEquals(emptyList<BookEntity>(), db.bookDao().observeAll().first())
             } finally {
                 db.close()
+            }
+        }
+
+    @Test
+    fun version2KeepsTheBooksAndAddsBookmarks() =
+        runBlocking {
+            helper.createDatabase(1).use {
+                it.execSQL(
+                    "INSERT INTO book (id, identity, type, format, title, status, addedAt, metadataLocked) " +
+                        "VALUES ('b1', 'epub:1', 'NOVEL', 'EPUB', 'Judul', 'READING', 1, 0)",
+                )
+                it.execSQL("INSERT INTO reading_progress (bookId, percent, updatedAt) VALUES ('b1', 0.5, 1)")
+            }
+
+            helper.runMigrationsAndValidate(2, listOf(MIGRATION_1_2)).use { connection ->
+                connection.execSQL(
+                    "INSERT INTO bookmark (id, bookId, locatorJson, createdAt) " +
+                        "SELECT 'm1', bookId, '{}', 2 FROM reading_progress WHERE percent = 0.5",
+                )
+                connection.prepare("SELECT title FROM book JOIN bookmark ON bookId = book.id").use {
+                    assertTrue(it.step())
+                    assertEquals("Judul", it.getText(0))
+                }
             }
         }
 }

@@ -72,6 +72,25 @@ class DaoTest {
         }
 
     @Test
+    fun bookmarksBelongToOneBook() =
+        runBlocking {
+            val dao = db.bookmarkDao()
+            db.bookDao().insert(book)
+            db.bookDao().insert(book.copy(id = "b2", identity = "epub:2"))
+            val first = BookmarkEntity("m1", "b1", "{}", excerpt = "Teks", createdAt = 1)
+            val second = BookmarkEntity("m2", "b1", "{}", createdAt = 2)
+            listOf(second, first, BookmarkEntity("m3", "b2", "{}", createdAt = 3)).forEach { dao.insert(it) }
+            assertEquals(listOf(first, second), dao.observe("b1").first())
+
+            dao.delete("m1")
+            assertEquals(listOf(second), dao.observe("b1").first())
+
+            db.useWriterConnection { it.executeSQL("DELETE FROM book WHERE id = 'b1'") }
+            assertEquals(emptyList<BookmarkEntity>(), dao.observe("b1").first())
+            assertEquals(1, dao.observe("b2").first().size)
+        }
+
+    @Test
     fun rescanKeepsBookIdAndReadingState() =
         runBlocking {
             val dao = db.bookDao()

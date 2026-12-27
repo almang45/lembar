@@ -22,6 +22,7 @@ object DatabaseModule {
         Room
             .databaseBuilder<LembarDatabase>(context, "lembar.db")
             .setDriver(AndroidSQLiteDriver())
+            .addLembarMigrations()
             .build()
 
     @Provides
@@ -38,6 +39,9 @@ object DatabaseModule {
 
     @Provides
     fun readingProgressDao(db: LembarDatabase): ReadingProgressDao = db.readingProgressDao()
+
+    @Provides
+    fun bookmarkDao(db: LembarDatabase): BookmarkDao = db.bookmarkDao()
 
     @Provides
     fun libraryDao(db: LembarDatabase): LibraryDao = db.libraryDao()
