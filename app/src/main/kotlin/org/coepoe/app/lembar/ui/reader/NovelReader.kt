@@ -24,7 +24,6 @@ import androidx.fragment.app.commitNow
 import androidx.fragment.compose.AndroidFragment
 import androidx.fragment.compose.FragmentState
 import androidx.lifecycle.lifecycleScope
-import kotlin.math.abs
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -52,6 +51,7 @@ import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.content.ContentResolverError
 import org.readium.r2.shared.util.data.ReadError
 import timber.log.Timber
+import kotlin.math.abs
 
 /** Far more than a loaded page needs to answer. */
 private const val PAGE_TIMEOUT_MS = 300L
