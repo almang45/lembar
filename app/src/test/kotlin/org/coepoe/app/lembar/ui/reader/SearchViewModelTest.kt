@@ -142,7 +142,8 @@ class SearchViewModelTest {
             assertEquals(listOf("Kafé", "kafe"), state.hits.map { it.match })
             assertEquals("Di sebuah " to " & toko", state.hits[0].before to state.hits[0].after)
             assertEquals(Url("chapter_1.xhtml"), state.hits[0].locator.href)
-            assertTrue(checkNotNull(state.hits[1].locator.locations.totalProgression) in 2 / 3.0..1.0)
+            val last = state.hits[1].locator
+            assertTrue(checkNotNull(last.locations.totalProgression) in 2 / 3.0..1.0)
         }
 
     @Test
