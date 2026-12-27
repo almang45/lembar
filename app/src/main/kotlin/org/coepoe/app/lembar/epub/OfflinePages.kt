@@ -1,10 +1,13 @@
 package org.coepoe.app.lembar.epub
 
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Comment
+import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Entities
 import org.jsoup.parser.Parser
+import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.Try
 import org.readium.r2.shared.util.Url
@@ -12,8 +15,19 @@ import org.readium.r2.shared.util.data.Container
 import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.r2.shared.util.resource.Resource
 import org.readium.r2.shared.util.resource.map
+import java.nio.charset.Charset
 
 private const val XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml"
+
+private const val XLINK_NAMESPACE = "http://www.w3.org/1999/xlink"
+
+/** HTML knows them from the name of the element. */
+private val FOREIGN_NAMESPACES =
+    mapOf(
+        "svg" to "http://www.w3.org/2000/svg",
+        "math" to "http://www.w3.org/1998/Math/MathML",
+        "foreignObject > *" to XHTML_NAMESPACE,
+    )
 
 /** Wins over every encoding that the page or the book declares. */
 private const val BYTE_ORDER_MARK = "\uFEFF"
@@ -37,6 +51,13 @@ private val POLICY =
         "form-action 'none'",
     ).joinToString("; ")
 
+/** Browsers look for a meta element in as many. */
+private const val DECLARATION_BYTES = 1024
+
+private val MARKED_CHARSETS = listOf(Charsets.UTF_8, Charsets.UTF_16BE, Charsets.UTF_16LE)
+private val XML_ENCODING = Regex("""^\s*<\?xml[^>]*\sencoding\s*=\s*["']([^"']+)""")
+private val META_CHARSET = Regex("""<meta[^>]*charset\s*=\s*["']?([^"'\s/>;]+)""", RegexOption.IGNORE_CASE)
+
 private val STYLE_LINKS = setOf("stylesheet", "alternate")
 
 /**
@@ -44,75 +65,124 @@ private val STYLE_LINKS = setOf("stylesheet", "alternate")
  * that a script or a link like "preconnect" opens.
  */
 internal fun Publication.Builder.keepOffline() {
-    // Also a page of another type, like SVG, can hold scripts. As XHTML it gets the policy.
-    val pages =
-        manifest.readingOrder.map {
-            val type = it.mediaType
-            when {
-                type?.isBitmap == true -> it
-                type?.matches(MediaType.HTML) == true -> it.copy(mediaType = MediaType.HTML)
-                else -> it.copy(mediaType = MediaType.XHTML)
-            }
-        }
-    manifest = manifest.copy(readingOrder = pages)
-    container =
-        OfflineContainer(
-            container,
-            pages.filter { it.mediaType?.isBitmap != true }.associate { it.url().file() to it.mediaType },
+    // Also a page of another type, like SVG, can hold scripts.
+    val pages = manifest.readingOrder.filter { it.mediaType?.isBitmap != true }
+    container = OfflineContainer(container, pages.associate { it.url().file() to it.isXml() })
+    // Everything is served as the XHTML that offlinePage writes. Readium also takes the type of an alternate.
+    manifest =
+        manifest.copy(
+            readingOrder =
+                manifest.readingOrder.map {
+                    val type = if (it in pages) MediaType.XHTML else it.mediaType
+                    it.copy(mediaType = type, alternates = emptyList(), children = emptyList())
+                },
         )
 }
+
+private fun Link.isXml() = mediaType?.matches(MediaType.HTML) != true
 
 private fun Url.file() = removeFragment().removeQuery().normalize()
 
 private class OfflineContainer(
     private val container: Container<Resource>,
-    private val pages: Map<Url, MediaType?>,
+    private val pages: Map<Url, Boolean>,
 ) : Container<Resource> by container {
     override fun get(url: Url): Resource? {
         val resource = container[url].takeUnless { url.path?.substringAfterLast('/') in READIUM_SCRIPTS }
-        val type = pages[url.file()] ?: return resource
-        return resource?.map { Try.success(offlinePage(it, isXml = type != MediaType.HTML)) }
+        val isXml = pages[url.file()] ?: return resource
+        return resource?.map { Try.success(offlinePage(it, isXml)) }
     }
 }
 
-/** Written anew, so that the web view reads the page exactly as it was understood here. */
+/**
+ * Written anew as XHTML, so that the web view reads the page exactly as it was understood here: how HTML is
+ * read depends on whether scripts run, among others.
+ */
 internal fun offlinePage(
     page: ByteArray,
     isXml: Boolean,
 ): ByteArray {
-    val parser = if (isXml) Parser.xmlParser() else Parser.htmlParser()
-    val document = Jsoup.parse(page.inputStream(), null, "", parser)
-    document.outputSettings().prettyPrint(false).charset(Charsets.UTF_8)
-    if (isXml) {
-        document
-            .outputSettings()
-            .syntax(Document.OutputSettings.Syntax.xml)
-            .escapeMode(Entities.EscapeMode.xhtml)
-    }
-    document.allElements.filter { it.reachesOut() }.forEach {
-        // Of a link that is not closed, the text after it is a child.
+    val document = Jsoup.parse(decode(page), "", if (isXml) Parser.xmlParser() else Parser.htmlParser())
+    document
+        .outputSettings()
+        .prettyPrint(false)
+        .charset(Charsets.UTF_8)
+        .syntax(Document.OutputSettings.Syntax.xml)
+        .escapeMode(Entities.EscapeMode.xhtml)
+    document.allElements.filter { it.isDropped() }.forEach {
+        // Of a link that is not closed, the text after it is a child. That of noscript is for a page without scripts.
         if (it.localName() == "script") it.remove() else it.unwrap()
     }
     document.allElements.forEach { it.removeAttr("srcdoc") }
+    if (!isXml) document.toXml()
 
     val html = document.children().firstOrNull { it.tagName() == "html" } ?: document.wrapped()
-    if (isXml) html.attr("xmlns", XHTML_NAMESPACE)
+    html.attr("xmlns", XHTML_NAMESPACE)
     val head = html.children().firstOrNull { it.tagName() == "head" } ?: Element("head")
     head.removeAttr("xmlns")
     head.prependChild(meta("Content-Security-Policy", POLICY))
     head.prependChild(meta("x-dns-prefetch-control", "off"))
     html.prependChild(head)
-    // Without the rest of an XML document: its doctype can define text that becomes elements, and a stylesheet can too.
-    val doctype = document.documentType()?.takeUnless { isXml }?.outerHtml() ?: "<!DOCTYPE html>"
-    return (BYTE_ORDER_MARK + doctype + html.outerHtml()).toByteArray()
+    // Without the rest of the document: a doctype can define text that becomes elements, and a stylesheet can too.
+    return (BYTE_ORDER_MARK + "<!DOCTYPE html>" + html.outerHtml()).toByteArray()
+}
+
+/** Like a browser, but a meta element, which is often left over from a conversion, does not win over valid UTF-8. */
+private fun decode(page: ByteArray): String {
+    val start = String(page, 0, minOf(page.size, DECLARATION_BYTES), Charsets.ISO_8859_1)
+    val marked =
+        MARKED_CHARSETS.firstOrNull { start.startsWith(String(BYTE_ORDER_MARK.toByteArray(it), Charsets.ISO_8859_1)) }
+    val declared = marked ?: charset(XML_ENCODING, start)
+    val text =
+        if (declared != null) {
+            page.toString(declared)
+        } else {
+            try {
+                page.decodeToString(throwOnInvalidSequence = true)
+            } catch (_: CharacterCodingException) {
+                page.toString(charset(META_CHARSET, start) ?: Charsets.UTF_8)
+            }
+        }
+    return text.removePrefix(BYTE_ORDER_MARK)
+}
+
+private fun charset(
+    declaration: Regex,
+    start: String,
+): Charset? {
+    val name = declaration.find(start)?.groupValues?.get(1)
+    // A declaration that can be read as ASCII is not in UTF-16.
+    return name?.takeUnless { it.startsWith("UTF-16", ignoreCase = true) }?.let {
+        try {
+            Charset.forName(it)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+}
+
+/** What HTML allows and XML does not, or reads in another way. */
+private fun Document.toXml() {
+    nodeStream(Comment::class.java).toList().forEach { it.remove() }
+    // Jsoup writes the text of a style as CDATA, which must not end early.
+    nodeStream(DataNode::class.java).forEach {
+        it.setWholeData(it.wholeData.replace("<![CDATA[", " ").replace("]]>", "]] "))
+    }
+    FOREIGN_NAMESPACES.forEach { (tag, namespace) -> select(tag).attr("xmlns", namespace) }
+    val names = allElements.flatMap { element -> element.attributes().map { it.key } + element.tagName() }
+    val prefixes = names.filter { ':' in it }.map { it.substringBefore(':') }.toSet() - setOf("", "xml", "xmlns")
+    val html = select("html")
+    prefixes.filterNot { html.hasAttr("xmlns:$it") }.forEach {
+        html.attr("xmlns:$it", if (it.equals("xlink", ignoreCase = true)) XLINK_NAMESPACE else "urn:$it")
+    }
 }
 
 /** XML can name an element with a prefix. */
 private fun Element.localName() = tagName().substringAfter(':').lowercase()
 
-private fun Element.reachesOut() =
+private fun Element.isDropped() =
     when (localName()) {
-        "script" -> true
+        "script", "noscript" -> true
         "link" -> !STYLE_LINKS.containsAll(attr("rel").trim().lowercase().split(Regex("\\s+")))
         "meta" -> hasAttr("http-equiv")
         else -> false
