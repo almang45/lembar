@@ -67,7 +67,7 @@ class BookmarksViewModelTest {
             val listed = viewModel.await { it.size == 3 }
             assertEquals(listOf(0.7, 0.2, 0.9), listed.map { it.locator.locations.progression })
             assertEquals(listOf(null, null, "Teks " + "x".repeat(195)), listed.map { it.excerpt })
-            assertEquals(setOf("b1"), dao.stored.value.map { it.bookId }.toSet())
+            assertEquals(List(4) { "b1" }, dao.stored.value.map { it.bookId })
 
             viewModel.remove(listed[1].id)
             assertEquals(listOf(listed[0], listed[2]), viewModel.await { it.size == 2 })
