@@ -52,7 +52,12 @@
     <string name="reader_display">Tampilan</string>
     <string name="reader_mode_scroll">Gulir</string>
     <string name="reader_mode_pages">Halaman</string>
-    <string name="reader_typography_book_only">Huruf dan tata letak hanya untuk buku ini</string>
+    <string name="reader_typography_book_only">Tema, huruf, dan tata letak hanya untuk buku ini</string>
+    <string name="reader_theme">Tema</string>
+    <string name="reader_theme_light">Terang</string>
+    <string name="reader_theme_sepia">Sepia</string>
+    <string name="reader_theme_dark">Gelap</string>
+    <string name="reader_theme_grey_on_black">Abu di atas hitam</string>
     <string name="reader_font">Huruf</string>
     <string name="reader_font_sans_serif">Tanpa kait</string>
     <string name="reader_font_book">Dari buku</string>

@@ -34,6 +34,7 @@ import org.json.JSONObject
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
+import org.readium.r2.navigator.epub.css.Color
 import org.readium.r2.navigator.epub.css.RsProperties
 import org.readium.r2.navigator.input.InputListener
 import org.readium.r2.navigator.input.KeyEvent
@@ -65,11 +66,16 @@ private const val MAX_SCREENS_BELOW_TOP = 0.5
 private const val SAME_PLACE = 0.001
 
 /**
- * Set on the root of every chapter and inherited: a long line of "=====" would run into the next page.
- * Not "anywhere", which also squeezes the columns of a table to one letter.
+ * Set on the root of every chapter. The wrap is inherited: a long line of "=====" would run into the next page.
+ * Not "anywhere", which also squeezes the columns of a table to one letter. The selection is light blue in every
+ * theme, and would keep the light text of a dark one.
  */
 @OptIn(ExperimentalReadiumApi::class)
-private val WRAP_LONG_WORDS = RsProperties(overrides = mapOf("overflow-wrap" to "break-word"))
+private val READIUM_CSS_RS =
+    RsProperties(
+        selectionTextColor = Color.Hex("#121212"),
+        overrides = mapOf("overflow-wrap" to "break-word"),
+    )
 
 /**
  * The pages of [publication], and the only place that knows Readium's navigator. With [scroll] a chapter scrolls, and
@@ -199,10 +205,10 @@ private fun navigatorFactory(
     configuration =
         EpubNavigatorFragment
             .Configuration(
-                readiumCssRsProperties = WRAP_LONG_WORDS,
+                readiumCssRsProperties = READIUM_CSS_RS,
                 // ChapterSwipe does it: Readium takes a slanted scroll for a swipe.
                 disablePageTurnsWhileScrolling = true,
-            ).apply { addLiterata() },
+            ).apply { addFonts() },
 )
 
 private fun Modifier.onTouch(action: () -> Unit) =

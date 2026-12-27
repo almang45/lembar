@@ -52,7 +52,12 @@
     <string name="reader_display">Display</string>
     <string name="reader_mode_scroll">Scroll</string>
     <string name="reader_mode_pages">Pages</string>
-    <string name="reader_typography_book_only">Font and layout only for this book</string>
+    <string name="reader_typography_book_only">Theme, font and layout only for this book</string>
+    <string name="reader_theme">Theme</string>
+    <string name="reader_theme_light">Light</string>
+    <string name="reader_theme_sepia">Sepia</string>
+    <string name="reader_theme_dark">Dark</string>
+    <string name="reader_theme_grey_on_black">Grey on black</string>
     <string name="reader_font">Font</string>
     <string name="reader_font_sans_serif">Sans serif</string>
     <string name="reader_font_book">From the book</string>

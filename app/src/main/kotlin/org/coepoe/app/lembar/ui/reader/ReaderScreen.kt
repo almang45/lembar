@@ -50,9 +50,22 @@ fun ReaderScreen(
     viewModel: ReaderViewModel = hiltViewModel(),
     settings: ReaderSettingsViewModel = hiltViewModel(),
 ) {
+    val shownSettings by settings.settings.collectAsStateWithLifecycle()
+    ReaderColors(shownSettings?.typography?.theme) {
+        ReaderContent(onBack, onOpenSources, viewModel, settings, shownSettings)
+    }
+}
+
+@Composable
+private fun ReaderContent(
+    onBack: () -> Unit,
+    onOpenSources: () -> Unit,
+    viewModel: ReaderViewModel,
+    settings: ReaderSettingsViewModel,
+    shownSettings: ReaderSettings?,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val locator by viewModel.locator.collectAsStateWithLifecycle()
-    val shownSettings by settings.settings.collectAsStateWithLifecycle()
     var panelOpen by rememberSaveable { mutableStateOf(false) }
     var chromeWanted by rememberSaveable { mutableStateOf(true) }
     val ready = state as? ReaderState.Ready
