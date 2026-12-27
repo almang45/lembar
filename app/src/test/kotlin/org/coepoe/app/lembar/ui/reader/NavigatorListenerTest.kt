@@ -15,7 +15,7 @@ class NavigatorListenerTest {
     @Test
     fun `only losing the file itself ends reading`() {
         var accessLost = 0
-        val listener = NavigatorListener(onAccessLost = { accessLost++ })
+        val listener = NavigatorListener(onAccessLost = { accessLost++ }, onPageSettled = {})
         val href = checkNotNull(Url("chapter.xhtml"))
 
         listener.onResourceLoadFailed(href, ReadError.Decoding("damaged"))

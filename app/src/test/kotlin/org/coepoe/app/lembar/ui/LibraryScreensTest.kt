@@ -47,6 +47,7 @@ import org.coepoe.app.lembar.data.SourceKind
 import org.coepoe.app.lembar.epub.FolderProvider
 import org.coepoe.app.lembar.epub.METADATA
 import org.coepoe.app.lembar.epub.epub
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -63,6 +64,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowWebView
 import timber.log.Timber
 import java.io.File
 import java.time.Duration
@@ -71,6 +75,19 @@ private const val TIMEOUT_MS = 10_000L
 
 private const val TOC =
     """<li><a href="chapter_00001.xhtml">One</a><ol><li><a href="chapter_00003.xhtml">Three</a></li></ol></li>"""
+
+/** Readium waits for the layout of a page, and asks for its height; Robolectric has neither. */
+@Implements(WebView::class)
+class LaidOutWebView : ShadowWebView() {
+    @Implementation
+    fun postVisualStateCallback(
+        requestId: Long,
+        callback: WebView.VisualStateCallback,
+    ) = callback.onComplete(requestId)
+
+    @Implementation
+    fun computeVerticalScrollRange() = 1_000
+}
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -263,6 +280,41 @@ class LibraryScreensTest {
             compose.onRoot().performTouchInput { click(center) }
             awaitText("50% · Chapter 3 of 4")
         }
+    }
+
+    @Config(shadows = [LaidOutWebView::class])
+    @Test
+    fun `jump that does not move the page stores where the page is`() {
+        addBook()
+        val json = """{"href":"chapter_00003.xhtml","type":"application/xhtml+xml"}"""
+        withDatabase { it.readingProgressDao().upsert(ReadingProgressEntity("b1", json, percent = 0.5, updatedAt = 1)) }
+
+        fun savedProgression() =
+            withDatabase { JSONObject(checkNotNull(it.readingProgressDao().get("b1")).locatorJson) }
+                .optJSONObject("locations")
+                ?.optDouble("progression")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            awaitText("Contents")
+            scenario.onActivity { activity ->
+                val views = activity.window.decorView.allViews
+                val page = views.filterIsInstance<WebView>().first { it.url.orEmpty().endsWith("chapter_00003.xhtml") }
+                page.scrollTo(0, 430)
+                page.webViewClient.onPageFinished(page, page.url)
+            }
+            compose.waitUntil(TIMEOUT_MS) {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+                savedProgression() == 0.43
+            }
+            click("Contents")
+            // Robolectric runs no script, so the page stays where it is.
+            click("Three")
+            compose.waitUntilDoesNotExist(hasText("One"), TIMEOUT_MS)
+            // Longer than the delay of a save.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        }
+        assertEquals(0.43, savedProgression())
     }
 
     @Test
