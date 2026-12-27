@@ -49,12 +49,13 @@ internal fun SearchSheet(
     onDismiss: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val shown by viewModel.shown.collectAsStateWithLifecycle()
     ReaderSheet(theme, onDismiss, scrollable = false) {
         SearchField(state?.query.orEmpty(), onSearch)
         state?.let {
             StatusText(it)
             // A new list for a new search, which starts at the top.
-            HitList(it, viewModel.shown.value, onJump)
+            HitList(it, shown, onJump)
         }
     }
 }
