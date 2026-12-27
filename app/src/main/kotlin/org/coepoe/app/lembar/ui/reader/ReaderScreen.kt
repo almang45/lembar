@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -23,10 +22,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -39,9 +40,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.coepoe.app.lembar.R
 import org.coepoe.app.lembar.ui.common.LembarTopBar
 import org.readium.r2.shared.publication.Layout
-import kotlin.math.roundToInt
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.indexOfFirstWithHref
 
-private const val PERCENT = 100
+private enum class OpenSheet { CONTENTS, DISPLAY }
 
 @Composable
 fun ReaderScreen(
@@ -68,9 +71,10 @@ private fun ReaderContent(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val locator by viewModel.locator.collectAsStateWithLifecycle()
-    var panelOpen by rememberSaveable { mutableStateOf(false) }
+    var sheet by rememberSaveable { mutableStateOf<OpenSheet?>(null) }
     var chromeWanted by rememberSaveable { mutableStateOf(true) }
     val ready = state as? ReaderState.Ready
+    val page = remember(ready) { ShownPage() }
     // Without pages there is nothing to tap that would bring the chrome back.
     val chromeVisible = chromeWanted || ready == null
     // A fixed layout is always shown in pages.
@@ -99,8 +103,10 @@ private fun ReaderContent(
                             publication = current.publication,
                             scroll = it.scroll,
                             typography = it.typography,
+                            page = page,
                             // Not the collected one, which may still be from before the book was opened again.
                             initialLocator = { viewModel.locator.value },
+                            jumps = viewModel.jumps,
                             onLocatorChanged = viewModel::onLocatorChanged,
                             onCenterTap = { chromeWanted = !chromeWanted },
                             // The bars cover the first and last lines of a page.
@@ -123,10 +129,32 @@ private fun ReaderContent(
                 visible = chromeVisible && ready != null,
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                ReaderBottomBar(locator?.locations?.totalProgression, hasPanel, onOpenPanel = { panelOpen = true })
+                ReaderBottomBar(ready?.publication, locator, hasPanel, onOpen = { sheet = it })
             }
-            shownSettings?.takeIf { hasPanel && panelOpen }?.let {
-                ReaderPanel(it, settings, onDismiss = { panelOpen = false })
+            if (ready != null && shownSettings != null) {
+                when (sheet) {
+                    OpenSheet.CONTENTS -> {
+                        ContentsSheet(
+                            contents = ready.contents,
+                            chapter = locator?.let { ready.publication.chapterOf(it) },
+                            page = page,
+                            theme = shownSettings.typography.theme,
+                            onJump = {
+                                sheet = null
+                                // The bars would cover the place.
+                                chromeWanted = false
+                                viewModel.jumpTo(it)
+                            },
+                            onDismiss = { sheet = null },
+                        )
+                    }
+
+                    OpenSheet.DISPLAY -> {
+                        if (hasPanel) ReaderPanel(shownSettings, settings, onDismiss = { sheet = null })
+                    }
+
+                    null -> {}
+                }
             }
             DefineSheet(define, shownSettings?.typography?.theme ?: ReaderTheme.LIGHT)
         }
@@ -135,21 +163,27 @@ private fun ReaderContent(
 
 @Composable
 private fun ReaderBottomBar(
-    progression: Double?,
+    publication: Publication?,
+    locator: Locator?,
     hasPanel: Boolean,
-    onOpenPanel: () -> Unit,
+    onOpen: (OpenSheet) -> Unit,
 ) {
+    // The chapters are looked through one by one.
+    val chapter = remember(publication, locator?.href) { locator?.let { publication?.chapterOf(it) } }
+    val progression = locator?.locations?.totalProgression
     BottomAppBar {
-        progression?.let {
-            Text(
-                stringResource(R.string.reader_progress, (it * PERCENT).roundToInt()),
-                Modifier.padding(horizontal = 16.dp),
-            )
+        Text(
+            LocalResources.current.progressText(progression, chapter, publication?.readingOrder.orEmpty().size),
+            Modifier.weight(1f).padding(horizontal = 16.dp),
+        )
+        TextButton(onClick = { onOpen(OpenSheet.CONTENTS) }) { Text(stringResource(R.string.reader_contents)) }
+        if (hasPanel) {
+            TextButton(onClick = { onOpen(OpenSheet.DISPLAY) }) { Text(stringResource(R.string.reader_display)) }
         }
-        Spacer(Modifier.weight(1f))
-        if (hasPanel) TextButton(onClick = onOpenPanel) { Text(stringResource(R.string.reader_display)) }
     }
 }
+
+private fun Publication.chapterOf(locator: Locator) = readingOrder.indexOfFirstWithHref(locator.href)
 
 @Composable
 private fun OpenError(

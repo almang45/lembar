@@ -23,7 +23,7 @@ internal const val FONT_STATUS = "document.fonts.status"
 /** As JSON. */
 private const val FONTS_LOADING = "\"loading\""
 
-private const val PAGE_VALUES = """
+internal const val PAGE_VALUES = """
   const root = document.documentElement;
   const page = document.scrollingElement;
   const width = root.getBoundingClientRect().width;
@@ -124,5 +124,5 @@ internal suspend fun awaitSettled(evaluate: suspend (script: String) -> String?)
 
 /** In its own job, as a page that never answers cannot be cancelled. */
 @OptIn(ExperimentalReadiumApi::class)
-private suspend fun EpubNavigatorFragment.evaluate(script: String): String? =
+internal suspend fun EpubNavigatorFragment.evaluate(script: String): String? =
     lifecycleScope.async { evaluateJavascript(script) }.await()

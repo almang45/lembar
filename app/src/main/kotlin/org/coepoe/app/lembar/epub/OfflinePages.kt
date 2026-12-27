@@ -81,7 +81,8 @@ internal fun Publication.Builder.keepOffline() {
 
 private fun Link.isXml() = mediaType?.matches(MediaType.HTML) != true
 
-private fun Url.file() = removeFragment().removeQuery().normalize()
+/** The same for every link into one file of the book. */
+internal fun Url.file() = removeFragment().removeQuery().normalize()
 
 private class OfflineContainer(
     private val container: Container<Resource>,

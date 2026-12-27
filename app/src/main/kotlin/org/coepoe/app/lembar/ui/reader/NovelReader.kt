@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import androidx.fragment.compose.FragmentState
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.coepoe.app.lembar.source.classNames
@@ -77,11 +79,26 @@ private val READIUM_CSS_RS =
         overrides = mapOf("overflow-wrap" to "break-word"),
     )
 
+/** Answers questions about the text that a [NovelReader] shows. */
+@OptIn(ExperimentalReadiumApi::class)
+@Stable
+class ShownPage {
+    internal var navigator by mutableStateOf<EpubNavigatorFragment?>(null)
+
+    /** Those of [anchors] that are on the screen or before it; none when the page does not answer. */
+    suspend fun passed(anchors: List<String>): Set<String> {
+        val shown = navigator?.takeIf { anchors.isNotEmpty() && it.shownPages().any() } ?: return emptySet()
+        val json = withTimeoutOrNull(PAGE_TIMEOUT_MS) { shown.evaluate(passedAnchors(anchors)) }
+        return parseAnchors(json)
+    }
+}
+
 /**
  * The pages of [publication], and the only place that knows Readium's navigator. With [scroll] a chapter scrolls, and
  * a swipe to the side opens the start of the next or previous one; without, Readium turns pages on a swipe or a tap
  * near the edge, and [onPageTurned] follows. A change of [scroll] or [typography] keeps the place. [initialLocator] is
- * asked only when the navigator is created; null is the beginning.
+ * asked only when the navigator is created; null is the beginning. After that, [jumps] are followed. A new
+ * [publication] needs a new [page].
  */
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
@@ -89,7 +106,9 @@ fun NovelReader(
     publication: Publication,
     scroll: Boolean,
     typography: ReaderTypography,
+    page: ShownPage,
     initialLocator: () -> Locator?,
+    jumps: Flow<Locator>,
     onLocatorChanged: (Locator) -> Unit,
     onCenterTap: () -> Unit,
     onPageTurned: () -> Unit,
@@ -107,8 +126,7 @@ fun NovelReader(
     key(publication) {
         val steps = remember { ChapterSteps() }
         val layout = remember { PageLayout(preferences, steps) }
-        var currentNavigator by remember { mutableStateOf<EpubNavigatorFragment?>(null) }
-        val selectionMenu = selectionMenu({ currentNavigator }, onDefine)
+        val selectionMenu = selectionMenu({ page.navigator }, onDefine)
         // Effects run in composition order: the factory is there before AndroidFragment needs it.
         NavigatorFragments(fragments) {
             layout.applied = preferences
@@ -116,13 +134,13 @@ fun NovelReader(
         }
         // Since the last layout: the locator also changes when a chapter has loaded, which turns no page.
         var touched by remember { mutableStateOf(false) }
-        val touch = Modifier.onTouch { if (currentNavigator?.shownPages()?.any() == true) touched = true }
+        val touch = Modifier.onTouch { if (page.navigator?.shownPages()?.any() == true) touched = true }
         val swipe =
             Modifier.chapterSwipe(
-                canPan = { currentNavigator?.canPan(it) == true },
+                canPan = { page.navigator?.canPan(it) == true },
                 onSwipe = { direction ->
                     // Pages, also those of a fixed layout, are turned by Readium itself.
-                    currentNavigator
+                    page.navigator
                         ?.takeIf { it.overflow.value.scroll }
                         ?.run { lifecycleScope.launch { openChapter(publication, steps, direction) } }
                 },
@@ -149,15 +167,22 @@ fun NovelReader(
                     if (touched && !navigator.overflow.value.scroll) currentOnPageTurned()
                 }
             }
-            currentNavigator = navigator
+            page.navigator = navigator
         }
-        LaunchedEffect(currentNavigator) {
-            val navigator = currentNavigator ?: return@LaunchedEffect
+        LaunchedEffect(page.navigator) {
+            val navigator = page.navigator ?: return@LaunchedEffect
             // One after the other: a change that is cut off would lose the place.
             snapshotFlow { preferences }.collect {
                 if (it == layout.applied) return@collect
                 touched = false
                 layout.change(navigator, it)
+            }
+        }
+        LaunchedEffect(page.navigator) {
+            val navigator = page.navigator ?: return@LaunchedEffect
+            jumps.collect {
+                steps.onJump(publication.readingOrder.indexOfFirstWithHref(it.href))
+                navigator.go(it)
             }
         }
     }

@@ -69,6 +69,9 @@ import java.time.Duration
 
 private const val TIMEOUT_MS = 10_000L
 
+private const val TOC =
+    """<li><a href="chapter_00001.xhtml">One</a><ol><li><a href="chapter_00003.xhtml">Three</a></li></ol></li>"""
+
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 // The real application and activity: navigation, Hilt and the database together.
@@ -188,7 +191,7 @@ class LibraryScreensTest {
 
     private fun addBook() {
         val files = folder.root
-        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 4, cover = null))
+        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 4, cover = null, toc = TOC))
         Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = files
         withDatabase { db ->
             db.sourceDao().insert(SourceEntity("s1", SourceKind.LOCAL_TREE, "Folder", "content://tree/1"))
@@ -234,6 +237,31 @@ class LibraryScreensTest {
             awaitChapter(2)
             compose.onRoot().performTouchInput { swipeRight() }
             awaitChapter(1)
+        }
+    }
+
+    @OptIn(InternalReadiumApi::class)
+    @Test
+    fun `entry of the contents opens its chapter`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            click("Contents")
+            awaitText("One")
+            click("Three")
+            compose.waitUntil(TIMEOUT_MS) {
+                var current: Int? = null
+                scenario.onActivity { activity ->
+                    val views = activity.window.decorView.allViews
+                    current = views.filterIsInstance<R2ViewPager>().firstOrNull()?.currentItem
+                }
+                current == 2
+            }
+            compose.waitUntilDoesNotExist(hasText("Three"), TIMEOUT_MS)
+            // The bars are gone; a tap on a page that has not loaded brings them back.
+            compose.onRoot().performTouchInput { click(center) }
+            awaitText("50% · Chapter 3 of 4")
         }
     }
 
