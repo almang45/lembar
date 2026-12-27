@@ -73,6 +73,8 @@ import java.time.Duration
 
 private const val TIMEOUT_MS = 10_000L
 
+private const val PAGE_HEIGHT = 1_000
+
 private const val TOC =
     """<li><a href="chapter_00001.xhtml">One</a><ol><li><a href="chapter_00003.xhtml">Three</a></li></ol></li>"""
 
@@ -86,7 +88,7 @@ class LaidOutWebView : ShadowWebView() {
     ) = callback.onComplete(requestId)
 
     @Implementation
-    fun computeVerticalScrollRange() = 1_000
+    fun computeVerticalScrollRange() = PAGE_HEIGHT
 }
 
 @OptIn(ExperimentalTestApi::class)
