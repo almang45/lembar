@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.epub.css.FontStyle
+import org.readium.r2.navigator.preferences.Color
 import org.readium.r2.navigator.preferences.FontFamily
 import org.readium.r2.navigator.preferences.TextAlign
 import org.readium.r2.shared.ExperimentalReadiumApi
@@ -21,14 +22,19 @@ enum class ReaderFont(
 
     /** Comes with Readium. */
     OPEN_DYSLEXIC(FontFamily.OPEN_DYSLEXIC),
+    JETBRAINS_MONO(FontFamily("JetBrains Mono")),
 
     /** What the book asks for. */
     BOOK(null),
 }
 
-/** Sizes are percentages. With [publisherStyles], [lineHeight], [justify] and [hyphens] have no effect. */
+/**
+ * With the theme, as both are stored and overridden for a book together. Sizes are percentages. With
+ * [publisherStyles], [lineHeight], [justify] and [hyphens] have no effect.
+ */
 @Serializable
 data class ReaderTypography(
+    val theme: ReaderTheme = ReaderTheme.LIGHT,
     val font: ReaderFont = ReaderFont.LITERATA,
     val fontSize: Int = 100,
     val margins: Int = 100,
@@ -42,6 +48,10 @@ data class ReaderTypography(
 internal fun ReaderTypography.toPreferences(scroll: Boolean) =
     EpubPreferences(
         scroll = scroll,
+        theme = theme.readium,
+        // Only where they differ: in the light theme a text colour would replace the ones of the book.
+        backgroundColor = theme.page.takeIf { it != theme.readium.backgroundColor }?.let(::Color),
+        textColor = theme.text.takeIf { it != theme.readium.contentColor }?.let(::Color),
         fontFamily = font.family,
         fontSize = fontSize / PERCENT,
         pageMargins = margins / PERCENT,
@@ -52,18 +62,29 @@ internal fun ReaderTypography.toPreferences(scroll: Boolean) =
         hyphens = hyphens,
     )
 
-/** A subset for Latin scripts; other letters come from the system's serif font. */
+/** Subsets for Latin scripts; other letters come from the system's fonts. */
 @OptIn(ExperimentalReadiumApi::class)
-internal fun EpubNavigatorFragment.Configuration.addLiterata() {
+internal fun EpubNavigatorFragment.Configuration.addFonts() {
     servedAssets += "fonts/.*"
-    addFontFamilyDeclaration(checkNotNull(ReaderFont.LITERATA.family), alternates = listOf(FontFamily.SERIF)) {
+    addFont(ReaderFont.LITERATA, "literata", FontFamily.SERIF, preload = true)
+    addFont(ReaderFont.JETBRAINS_MONO, "jetbrains_mono", FontFamily.MONOSPACE)
+}
+
+@OptIn(ExperimentalReadiumApi::class)
+private fun EpubNavigatorFragment.Configuration.addFont(
+    font: ReaderFont,
+    file: String,
+    alternate: FontFamily,
+    preload: Boolean = false,
+) {
+    addFontFamilyDeclaration(checkNotNull(font.family), alternates = listOf(alternate)) {
         addFontFace {
-            addSource("fonts/literata_regular.woff2", preload = true)
+            addSource("fonts/${file}_regular.woff2", preload = preload)
             setFontStyle(FontStyle.NORMAL)
             setFontWeight(REGULAR..BOLD)
         }
         addFontFace {
-            addSource("fonts/literata_italic.woff2")
+            addSource("fonts/${file}_italic.woff2")
             setFontStyle(FontStyle.ITALIC)
             setFontWeight(REGULAR..BOLD)
         }

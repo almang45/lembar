@@ -5,8 +5,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.readium.r2.navigator.epub.EpubPreferences
+import org.readium.r2.navigator.preferences.Color
 import org.readium.r2.navigator.preferences.FontFamily
 import org.readium.r2.navigator.preferences.TextAlign
+import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -19,6 +21,7 @@ class ReaderTypographyTest {
         assertEquals(
             EpubPreferences(
                 scroll = true,
+                theme = Theme.LIGHT,
                 fontFamily = FontFamily("Literata"),
                 fontSize = 1.0,
                 pageMargins = 1.0,
@@ -35,6 +38,9 @@ class ReaderTypographyTest {
         assertEquals(
             EpubPreferences(
                 scroll = false,
+                theme = Theme.DARK,
+                backgroundColor = Color(0xFF1C1C1C.toInt()),
+                textColor = Color(0xFFD6D6D6.toInt()),
                 fontFamily = null,
                 fontSize = 1.3,
                 pageMargins = 0.5,
@@ -44,6 +50,7 @@ class ReaderTypographyTest {
                 hyphens = true,
             ),
             ReaderTypography(
+                theme = ReaderTheme.DARK,
                 font = ReaderFont.BOOK,
                 fontSize = 130,
                 margins = 50,
@@ -63,6 +70,8 @@ class ReaderTypographyTest {
                 .list("fonts")
                 .orEmpty()
                 .toList()
-        assertTrue(fonts.containsAll(listOf("literata_regular.woff2", "literata_italic.woff2")))
+        listOf("literata", "jetbrains_mono").forEach {
+            assertTrue(it, fonts.containsAll(listOf("${it}_regular.woff2", "${it}_italic.woff2")))
+        }
     }
 }

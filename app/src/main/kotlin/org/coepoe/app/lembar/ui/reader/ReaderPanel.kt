@@ -14,6 +14,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -43,7 +44,16 @@ internal fun ReaderPanel(
     viewModel: ReaderSettingsViewModel,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val lightBars = !settings.typography.theme.isDark
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        // Its own guess is dark icons for grey text, also on black.
+        properties =
+            ModalBottomSheetProperties(
+                isAppearanceLightStatusBars = lightBars,
+                isAppearanceLightNavigationBars = lightBars,
+            ),
+    ) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -65,7 +75,12 @@ private fun TypographyControls(
     onChange: (ReaderTypography) -> Unit,
 ) {
     val ownStyles = !typography.publisherStyles
-    FontChips(typography.font) { onChange(typography.copy(font = it)) }
+    Chips(R.string.reader_theme, ReaderTheme.entries, typography.theme, { it.label() }) {
+        onChange(typography.copy(theme = it))
+    }
+    Chips(R.string.reader_font, ReaderFont.entries, typography.font, { it.label() }) {
+        onChange(typography.copy(font = it))
+    }
     Stepper(R.string.reader_font_size, typography.fontSize, FONT_SIZES) { onChange(typography.copy(fontSize = it)) }
     Stepper(R.string.reader_margins, typography.margins, MARGINS) { onChange(typography.copy(margins = it)) }
     SwitchRow(R.string.reader_publisher_styles, typography.publisherStyles) {
@@ -89,21 +104,37 @@ private fun TypographyControls(
 }
 
 @Composable
-private fun FontChips(
-    selected: ReaderFont,
-    onSelect: (ReaderFont) -> Unit,
+private fun ReaderTheme.label() =
+    when (this) {
+        ReaderTheme.LIGHT -> stringResource(R.string.reader_theme_light)
+        ReaderTheme.SEPIA -> stringResource(R.string.reader_theme_sepia)
+        ReaderTheme.DARK -> stringResource(R.string.reader_theme_dark)
+        ReaderTheme.OLED -> "OLED"
+        ReaderTheme.GREY_ON_BLACK -> stringResource(R.string.reader_theme_grey_on_black)
+    }
+
+@Composable
+private fun ReaderFont.label() =
+    when (this) {
+        ReaderFont.LITERATA -> "Literata"
+        ReaderFont.SANS_SERIF -> stringResource(R.string.reader_font_sans_serif)
+        ReaderFont.OPEN_DYSLEXIC -> "OpenDyslexic"
+        ReaderFont.JETBRAINS_MONO -> "JetBrains Mono"
+        ReaderFont.BOOK -> stringResource(R.string.reader_font_book)
+    }
+
+@Composable
+private fun <T> Chips(
+    @StringRes title: Int,
+    options: List<T>,
+    selected: T,
+    label: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
 ) {
-    Text(stringResource(R.string.reader_font))
+    Text(stringResource(title))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ReaderFont.entries.forEach { font ->
-            val name =
-                when (font) {
-                    ReaderFont.LITERATA -> "Literata"
-                    ReaderFont.SANS_SERIF -> stringResource(R.string.reader_font_sans_serif)
-                    ReaderFont.OPEN_DYSLEXIC -> "OpenDyslexic"
-                    ReaderFont.BOOK -> stringResource(R.string.reader_font_book)
-                }
-            FilterChip(selected = font == selected, onClick = { onSelect(font) }, label = { Text(name) })
+        options.forEach { option ->
+            FilterChip(selected = option == selected, onClick = { onSelect(option) }, label = { Text(label(option)) })
         }
     }
 }

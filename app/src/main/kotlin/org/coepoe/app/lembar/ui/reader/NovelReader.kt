@@ -202,7 +202,7 @@ private fun navigatorFactory(
                 readiumCssRsProperties = WRAP_LONG_WORDS,
                 // ChapterSwipe does it: Readium takes a slanted scroll for a swipe.
                 disablePageTurnsWhileScrolling = true,
-            ).apply { addLiterata() },
+            ).apply { addFonts() },
 )
 
 private fun Modifier.onTouch(action: () -> Unit) =

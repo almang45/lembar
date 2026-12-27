@@ -87,7 +87,7 @@ class ReaderSettingsViewModelTest {
     fun `a book keeps its own typography until that is turned off`() =
         runBlocking {
             val shared = ReaderTypography(fontSize = 120)
-            val own = shared.copy(font = ReaderFont.BOOK, publisherStyles = false)
+            val own = shared.copy(theme = ReaderTheme.OLED, font = ReaderFont.BOOK, publisherStyles = false)
             withStore { store ->
                 val settings = viewModel(store)
                 assertEquals(ReaderTypography(), settings.loaded().typography)
@@ -104,6 +104,18 @@ class ReaderSettingsViewModelTest {
                 settings.setBookOnly(false)
                 assertEquals(shared, settings.loaded().typography)
                 awaitThat { viewModel(store).loaded().ofBook == null }
+            }
+        }
+
+    @Test
+    fun `typography stored before there were themes stays`() =
+        runBlocking {
+            withStore { store ->
+                store.edit { it[stringPreferencesKey("reader_typography")] = """{"font":"BOOK","fontSize":120}""" }
+                assertEquals(
+                    ReaderTypography(theme = ReaderTheme.LIGHT, font = ReaderFont.BOOK, fontSize = 120),
+                    viewModel(store).loaded().typography,
+                )
             }
         }
 
