@@ -11,6 +11,7 @@ import timber.log.Timber
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.Normalizer
 import javax.inject.Inject
 
 private const val ENTRIES_URL = "https://api.dictionaryapi.dev/api/v2/entries/en/"
@@ -68,15 +69,18 @@ sealed interface Lookup {
 
 /** The word or short phrase in a [selection], without the punctuation around it; null when there is none. */
 internal fun dictionaryWord(selection: String): String? {
-    val word =
-        selection
+    val text =
+        Normalizer
+            .normalize(selection, Normalizer.Form.NFC)
             // Hyphenation hints, which cannot be seen.
             .replace("\u00AD", "")
             // The dictionary knows "don't" only with the plain one.
             .replace('’', '\'')
-            .trim { !it.isLetterOrDigit() }
-            .replace(SPACES, " ")
-    return word.takeIf { it.isNotEmpty() && it.length <= MAX_LENGTH && it.count(' '::equals) < MAX_WORDS }
+    val core = text.trim { !it.isLetterOrDigit() }
+    // Of "'em" and "'cause"; one on both sides is a quotation mark.
+    val apostrophe = if (text.substringBefore(core).endsWith('\'') && '\'' !in text.substringAfter(core)) "'" else ""
+    val word = (apostrophe + core.replace(SPACES, " ")).takeIf { core.isNotEmpty() }
+    return word?.takeIf { it.length <= MAX_LENGTH && it.count(' '::equals) < MAX_WORDS }
 }
 
 /** English words at dictionaryapi.dev, which gets the word and nothing else. */
