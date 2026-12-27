@@ -146,6 +146,16 @@ class OfflinePagesTest {
     }
 
     @Test
+    fun `the root leaves its style to Readium`() {
+        val source = """<html style="color: red"><body style="margin: 0"><p>x</p></body></html>"""
+        listOf(true, false).forEach { isXml ->
+            val document = read(page(source, isXml))
+            assertFalse(document.documentElement.hasAttribute("style"))
+            assertEquals(1, document.count("p"))
+        }
+    }
+
+    @Test
     fun `text is read in its encoding`() {
         fun text(
             source: String,

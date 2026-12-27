@@ -118,6 +118,8 @@ internal fun offlinePage(
 
     val html = document.children().firstOrNull { it.tagName() == "html" } ?: document.wrapped()
     html.attr("xmlns", XHTML_NAMESPACE)
+    // Readium adds its own, and XML with the same attribute twice is not shown.
+    html.removeAttr("style")
     val head = html.children().firstOrNull { it.tagName() == "head" } ?: Element("head")
     head.removeAttr("xmlns")
     head.prependChild(meta("Content-Security-Policy", POLICY))
