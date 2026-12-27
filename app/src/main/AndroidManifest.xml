@@ -4,6 +4,14 @@
     <!-- Scan progress; the scan itself runs without it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Without it Android 11+ hides Google Translate and the like from the text selection menu. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
+
     <application
         android:name=".LembarApp"
         android:allowBackup="false"
