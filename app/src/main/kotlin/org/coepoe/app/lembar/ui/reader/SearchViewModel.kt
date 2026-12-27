@@ -104,8 +104,8 @@ private operator fun SearchState.plus(locators: List<Locator>?): SearchState {
 }
 
 internal fun Locator.toHit(): SearchHit {
-    val before = text.before.orEmpty().tidy().trimStart()
-    val after = text.after.orEmpty().tidy().trimEnd()
+    val before = (text.before ?: "").tidy().trimStart()
+    val after = (text.after ?: "").tidy().trimEnd()
     return SearchHit(
         locator = copy(text = text.withoutBreaks()),
         before = if (before.length > MAX_BEFORE) "…" + before.takeLast(MAX_BEFORE) else before,
