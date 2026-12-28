@@ -5,6 +5,8 @@ import android.os.Looper
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -15,6 +17,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -67,8 +70,23 @@ class LibraryViewModelTest {
         }
     }
 
+    /** Those that would still query the database after the test. */
+    private val viewModels = mutableListOf<ViewModel>()
+
     @After
-    fun close() = db.close()
+    fun close() {
+        runBlocking {
+            val jobs = viewModels.map { it.viewModelScope.coroutineContext.job }
+            jobs.forEach { it.cancel() }
+            withTimeout(TIMEOUT_MS) {
+                while (!jobs.all { it.isCompleted }) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    delay(10)
+                }
+            }
+        }
+        db.close()
+    }
 
     /** Each call is a new start of the app. */
     private fun withStore(block: suspend CoroutineScope.(DataStore<Preferences>) -> Unit) =
@@ -87,6 +105,7 @@ class LibraryViewModelTest {
         books: BookDao = db.bookDao(),
     ) = LibraryViewModel(db.libraryDao(), books, BookEditor(app, db, CoverStore(app)), store, ScanScheduler(app))
         .apply { show(LibraryFilter()) }
+        .also { viewModels += it }
 
     /** Collects meanwhile, as a screen does. */
     private suspend fun <T> CoroutineScope.await(
@@ -165,7 +184,7 @@ class LibraryViewModelTest {
                 """{"href":"a.xhtml","type":"application/xhtml+xml","locations":{"totalProgression":$progression}}"""
             db.bookmarkDao().insert(BookmarkEntity("late", "Beta", json(0.9), createdAt = 1))
             db.bookmarkDao().insert(BookmarkEntity("damaged", "Alpha", "{", createdAt = 2))
-            val viewModel = LibraryBookmarksViewModel(db.libraryDao())
+            val viewModel = LibraryBookmarksViewModel(db.libraryDao()).also { viewModels += it }
             await(viewModel.books) { books -> books?.map { it.title } == listOf("Beta") }
 
             db.bookmarkDao().insert(BookmarkEntity("early", "Beta", json(0.1), createdAt = 3))
