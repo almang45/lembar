@@ -41,7 +41,7 @@ internal fun ContentsSheet(
 ) {
     // Null until the page has answered, as the list opens at the entry.
     val current by produceState<Int?>(null) {
-        value = chapter?.let { contents.currentIndex(it, page.passed(contents.anchorsIn(it))) } ?: NO_ENTRY
+        value = chapter?.let { page.currentEntry(contents, it) } ?: NO_ENTRY
     }
     ReaderSheet(theme, onDismiss, scrollable = false) {
         if (contents.isEmpty()) Text(stringResource(R.string.reader_contents_empty))

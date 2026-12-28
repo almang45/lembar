@@ -86,6 +86,37 @@ class TocEntryTest {
         assertNull(contents().currentIndex(0, emptySet()))
     }
 
+    /** What the bar shows after the percent in each file of the reading order. */
+    private fun numbers(contents: List<TocEntry>): List<Pair<Int, Int>?> {
+        val chapters = contents.chapterIndices()
+        return (0..3).map { file ->
+            contents.currentIndex(file, emptySet())?.let { entry -> chapters.count { it < entry } + 1 to chapters.size }
+        }
+    }
+
+    @Test
+    fun `chapters are counted in the contents and not in the files`() {
+        val afterFrontMatter = contents(link("c.xhtml", "Chapter 1"), link("d.xhtml", "Chapter 2"))
+        assertEquals(listOf(null, null, 1 to 2, 2 to 2), numbers(afterFrontMatter))
+
+        val volumes =
+            contents(
+                link("a.xhtml", "Volume 1", link("b.xhtml", "Chapter 1"), link("gone.xhtml", "Gone")),
+                link("#", "Volume 2", link("c.xhtml", "Chapter 2"), link("d.xhtml", "Chapter 3")),
+            )
+        assertEquals(listOf(1 to 3, 1 to 3, 2 to 3, 3 to 3), numbers(volumes))
+
+        assertEquals(List(4) { null }, numbers(contents()))
+        assertEquals(List(4) { null }, numbers(contents(link("gone.xhtml", "Gone"))))
+    }
+
+    @Test
+    fun `chapters in one file are counted by the anchors the reader has passed`() {
+        val contents = contents(link("b.xhtml#c1", "Chapter 1"), link("b.xhtml#c2", "Chapter 2"))
+        assertEquals(listOf(0, 1), contents.chapterIndices())
+        assertEquals(1, contents.currentIndex(1, setOf("c1", "c2")))
+    }
+
     @Test
     fun `answer of the page is read, and none is no anchor`() {
         assertEquals(setOf("s1", "it's"), parseAnchors("""["s1","it's"]"""))

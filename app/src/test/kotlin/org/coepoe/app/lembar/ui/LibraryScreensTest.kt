@@ -1,6 +1,8 @@
 package org.coepoe.app.lembar.ui
 
+import android.graphics.Rect
 import android.os.Looper
+import android.webkit.ValueCallback
 import android.webkit.WebView
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
@@ -76,11 +78,11 @@ private const val TIMEOUT_MS = 10_000L
 private const val PAGE_HEIGHT = 1_000
 
 private const val TOC =
-    """<li><a href="chapter_00001.xhtml">One</a><ol><li><a href="chapter_00003.xhtml">Three</a></li></ol></li>"""
+    """<li><a href="chapter_00001.xhtml">One</a></li><li><a href="chapter_00003.xhtml">Three</a></li>"""
 
 /** Readium waits for the layout of a page, and asks for its height; Robolectric has neither. */
 @Implements(WebView::class)
-class LaidOutWebView : ShadowWebView() {
+open class LaidOutWebView : ShadowWebView() {
     @Implementation
     fun postVisualStateCallback(
         requestId: Long,
@@ -89,6 +91,18 @@ class LaidOutWebView : ShadowWebView() {
 
     @Implementation
     fun computeVerticalScrollRange() = PAGE_HEIGHT
+}
+
+/** Whatever it is asked, this place in it has been read. */
+@Implements(WebView::class)
+class SecondAnchorWebView : LaidOutWebView() {
+    @Implementation
+    override fun evaluateJavascript(
+        script: String,
+        callback: ValueCallback<String>?,
+    ) {
+        callback?.onReceiveValue("""["c2"]""")
+    }
 }
 
 @OptIn(ExperimentalTestApi::class)
@@ -208,9 +222,9 @@ class LibraryScreensTest {
         }
     }
 
-    private fun addBook() {
+    private fun addBook(toc: String = TOC) {
         val files = folder.root
-        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 4, cover = null, toc = TOC))
+        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 4, cover = null, toc = toc))
         Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = files
         withDatabase { db ->
             db.sourceDao().insert(SourceEntity("s1", SourceKind.LOCAL_TREE, "Folder", "content://tree/1"))
@@ -277,10 +291,38 @@ class LibraryScreensTest {
                 }
                 current == 2
             }
-            compose.waitUntilDoesNotExist(hasText("Three"), TIMEOUT_MS)
+            compose.waitUntilDoesNotExist(hasText("One"), TIMEOUT_MS)
             // The bars are gone; a tap on a page that has not loaded brings them back.
             compose.onRoot().performTouchInput { click(center) }
-            awaitText("50% · Chapter 3 of 4")
+            awaitText("50% · Chapter 2 of 2")
+        }
+    }
+
+    private fun ActivityScenario<MainActivity>.loadThirdPage() =
+        onActivity { activity ->
+            val views = activity.window.decorView.allViews
+            val page = views.filterIsInstance<WebView>().first { it.url.orEmpty().endsWith("chapter_00003.xhtml") }
+            page.scrollTo(0, 430)
+            shadowOf(page).setGlobalVisibleRect(Rect(0, 0, 400, 2_000))
+            page.webViewClient.onPageFinished(page, page.url)
+        }
+
+    @Config(shadows = [SecondAnchorWebView::class])
+    @Test
+    fun `chapters in one file are told apart once the page has loaded`() {
+        addBook(
+            """<li><a href="chapter_00003.xhtml#c1">C1</a></li><li><a href="chapter_00003.xhtml#c2">C2</a></li>""",
+        )
+        val json = """{"href":"chapter_00003.xhtml","type":"application/xhtml+xml"}"""
+        withDatabase { it.readingProgressDao().upsert(ReadingProgressEntity("b1", json, percent = 0.5, updatedAt = 1)) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            awaitText("Chapter 1 of 2")
+            scenario.loadThirdPage()
+            // Readium waits a moment before it reports a place.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            awaitText("50% · Chapter 2 of 2")
         }
     }
 
@@ -299,12 +341,7 @@ class LibraryScreensTest {
             click("Alpha")
             click("Read")
             awaitText("Contents")
-            scenario.onActivity { activity ->
-                val views = activity.window.decorView.allViews
-                val page = views.filterIsInstance<WebView>().first { it.url.orEmpty().endsWith("chapter_00003.xhtml") }
-                page.scrollTo(0, 430)
-                page.webViewClient.onPageFinished(page, page.url)
-            }
+            scenario.loadThirdPage()
             compose.waitUntil(TIMEOUT_MS) {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
                 savedProgression() == 0.43

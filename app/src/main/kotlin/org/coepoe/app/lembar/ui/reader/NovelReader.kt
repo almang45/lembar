@@ -111,7 +111,7 @@ fun NovelReader(
         // Effects run in composition order: the factory is there before AndroidFragment needs it.
         NavigatorFragments(fragments) {
             layout.applied = preferences
-            val listener = NavigatorListener({ currentOnAccessLost() }, { currentOnLocatorChanged(it) })
+            val listener = NavigatorListener(page, { currentOnAccessLost() }, { currentOnLocatorChanged(it) })
             navigatorFactory(publication, preferences, initialLocator(), selectionMenu, listener)
         }
         // Since the last layout: the locator also changes when a chapter has loaded, which turns no page.
@@ -339,6 +339,7 @@ private suspend fun EpubNavigatorFragment.openChapter(
 
 @OptIn(ExperimentalReadiumApi::class)
 internal class NavigatorListener(
+    private val page: ShownPage,
     private val onAccessLost: () -> Unit,
     private val onPageSettled: (Locator) -> Unit,
 ) : EpubNavigatorFragment.Listener,
@@ -348,7 +349,10 @@ internal class NavigatorListener(
         pageIndex: Int,
         totalPages: Int,
         locator: Locator,
-    ) = onPageSettled(locator)
+    ) {
+        page.settled++
+        onPageSettled(locator)
+    }
 
     /** Called on a thread of the web view. */
     override fun onResourceLoadFailed(

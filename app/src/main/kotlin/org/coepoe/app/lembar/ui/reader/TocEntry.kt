@@ -68,6 +68,17 @@ internal fun List<TocEntry>.currentIndex(
     return current.index
 }
 
+/**
+ * The indices of the entries that count as a chapter. One with others under it, like a volume, does not: it has the
+ * number of the first of them.
+ */
+internal fun List<TocEntry>.chapterIndices(): List<Int> {
+    val listed = withIndex().filter { it.value.chapter != null }
+    return listed
+        .filterIndexed { index, entry -> (listed.getOrNull(index + 1)?.value?.depth ?: 0) <= entry.value.depth }
+        .map { it.index }
+}
+
 /** Returns those of [anchors] that start on the page on the screen or before it. */
 internal fun passedAnchors(anchors: List<String>) =
     """(function () {

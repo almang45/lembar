@@ -4,6 +4,7 @@ import android.graphics.Rect
 import android.webkit.WebView
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.allViews
@@ -18,8 +19,17 @@ import org.readium.r2.shared.ExperimentalReadiumApi
 class ShownPage {
     internal var navigator by mutableStateOf<EpubNavigatorFragment?>(null)
 
+    /** Grows each time the page has come to rest. */
+    internal var settled by mutableIntStateOf(0)
+
+    /** The index of the entry being read in [chapter], as far as the page tells. */
+    internal suspend fun currentEntry(
+        contents: List<TocEntry>,
+        chapter: Int,
+    ) = contents.currentIndex(chapter, passed(contents.anchorsIn(chapter)))
+
     /** Those of [anchors] that are on the screen or before it; none when the page does not answer. */
-    suspend fun passed(anchors: List<String>): Set<String> {
+    private suspend fun passed(anchors: List<String>): Set<String> {
         val shown = navigator?.takeIf { anchors.isNotEmpty() && it.shownPages().any() } ?: return emptySet()
         val json = withTimeoutOrNull(PAGE_TIMEOUT_MS) { shown.evaluate(passedAnchors(anchors)) }
         return parseAnchors(json)

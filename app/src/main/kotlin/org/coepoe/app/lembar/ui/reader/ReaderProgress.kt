@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 
 private const val PERCENT = 100
 
-/** How far into the book, and in which file of its reading order; empty as long as neither is known. */
+/** How far into the book, and in which chapter, counted from 0; empty as long as neither is known. */
 internal fun Resources.progressText(
     totalProgression: Double?,
     chapter: Int?,

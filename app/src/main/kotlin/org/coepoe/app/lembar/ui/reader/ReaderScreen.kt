@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -98,7 +99,7 @@ private fun ReaderContent(
                 onPageTurned = { chromeWanted = false },
                 onDefine = define::define,
             )
-            ReaderBars(chromeVisible, viewModel.title, onBack, ready, locator, onOpen = { sheet = it })
+            ReaderBars(chromeVisible, viewModel.title, onBack, ready, locator, page, onOpen = { sheet = it })
             if (ready != null && shownSettings != null) {
                 ReaderSheets(
                     open = sheet,
@@ -175,13 +176,14 @@ private fun BoxScope.ReaderBars(
     onBack: () -> Unit,
     book: ReaderState.Ready?,
     locator: Locator?,
+    page: ShownPage,
     onOpen: (OpenSheet) -> Unit,
 ) {
     AnimatedVisibility(visible, Modifier.align(Alignment.TopCenter)) {
         LembarTopBar(title, onBack)
     }
     AnimatedVisibility(visible && book != null, Modifier.align(Alignment.BottomCenter)) {
-        book?.let { ReaderBottomBar(it.publication, locator, onOpen) }
+        book?.let { ReaderBottomBar(it, locator, page, onOpen) }
     }
 }
 
@@ -218,16 +220,24 @@ private fun ReaderSheets(
 
 @Composable
 private fun ReaderBottomBar(
-    publication: Publication,
+    book: ReaderState.Ready,
     locator: Locator?,
+    page: ShownPage,
     onOpen: (OpenSheet) -> Unit,
 ) {
-    // The chapters are looked through one by one.
-    val chapter = remember(publication, locator?.href) { locator?.let { publication.chapterOf(it) } }
+    val publication = book.publication
+    // The files are looked through one by one.
+    val file = remember(publication, locator?.href) { locator?.let { publication.chapterOf(it) } }
+    val chapters = remember(book) { book.contents.chapterIndices() }
+    // Not from the file alone, as front matter is in the reading order too, and a file can hold many chapters.
+    val chapter by produceState<Int?>(null, book, file, page.settled) {
+        val entry = file?.let { page.currentEntry(book.contents, it) }
+        value = entry?.let { chapters.count { index -> index < it } }
+    }
     val progression = locator?.locations?.totalProgression
     BottomAppBar {
         Text(
-            LocalResources.current.progressText(progression, chapter, publication.readingOrder.size),
+            LocalResources.current.progressText(progression, chapter, chapters.size),
             Modifier.weight(1f).padding(horizontal = 16.dp),
         )
         TextButton(onClick = { onOpen(OpenSheet.CONTENTS) }) { Text(stringResource(R.string.reader_contents)) }
