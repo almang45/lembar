@@ -42,14 +42,6 @@ import org.coepoe.app.lembar.ui.common.bookProgressText
 import org.coepoe.app.lembar.ui.common.entriesLeft
 import org.coepoe.app.lembar.ui.common.progress
 
-/** What can be done with a book in the library. */
-internal class LibraryActions(
-    val onOpen: (BookListItem) -> Unit,
-    val onInfo: (BookListItem) -> Unit,
-    val onFinished: (BookListItem, finished: Boolean) -> Unit,
-    val onDelete: (BookListItem) -> Unit,
-)
-
 /** Comics get their reader in F3. */
 internal fun BookListItem.canRead() = format == BookFormat.EPUB
 
@@ -161,4 +153,12 @@ internal fun DeleteDialog(
     dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     title = { Text(stringResource(R.string.library_delete_title, book.title)) },
     text = { Text(stringResource(R.string.library_delete_text)) },
+)
+
+/** What can be done with a book in the library. */
+internal class LibraryActions(
+    val onOpen: (BookListItem) -> Unit,
+    val onInfo: (BookListItem) -> Unit,
+    val onFinished: (BookListItem, finished: Boolean) -> Unit,
+    val onDelete: (BookListItem) -> Unit,
 )

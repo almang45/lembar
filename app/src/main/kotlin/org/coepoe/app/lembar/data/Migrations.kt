@@ -37,5 +37,4 @@ internal val MIGRATION_2_3 =
     }
 
 /** One for every version of the schema. */
-internal fun RoomDatabase.Builder<LembarDatabase>.addLembarMigrations() =
-    addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+internal fun RoomDatabase.Builder<LembarDatabase>.addLembarMigrations() = addMigrations(MIGRATION_1_2, MIGRATION_2_3)

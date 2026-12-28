@@ -14,17 +14,6 @@ import org.coepoe.app.lembar.ui.HomeRoute
 import org.coepoe.app.lembar.ui.LibraryRoute
 import org.coepoe.app.lembar.ui.SettingsRoute
 
-/** The screens of the bottom bar. */
-enum class TopScreen(
-    val route: Any,
-    @param:StringRes val label: Int,
-    @param:DrawableRes val icon: Int,
-) {
-    HOME(HomeRoute, R.string.home_title, R.drawable.ic_home),
-    LIBRARY(LibraryRoute, R.string.library_title, R.drawable.ic_library),
-    SETTINGS(SettingsRoute, R.string.settings_title, R.drawable.ic_settings),
-}
-
 @Composable
 fun LembarNavigationBar(
     current: TopScreen,
@@ -41,4 +30,15 @@ fun LembarNavigationBar(
             )
         }
     }
+}
+
+/** The screens of the bottom bar. */
+enum class TopScreen(
+    val route: Any,
+    @param:StringRes val label: Int,
+    @param:DrawableRes val icon: Int,
+) {
+    HOME(HomeRoute, R.string.home_title, R.drawable.ic_home),
+    LIBRARY(LibraryRoute, R.string.library_title, R.drawable.ic_library),
+    SETTINGS(SettingsRoute, R.string.settings_title, R.drawable.ic_settings),
 }

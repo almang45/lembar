@@ -77,6 +77,10 @@ fun ReaderScreen(
     search: SearchViewModel = hiltViewModel(),
 ) {
     val shownSettings by settings.settings.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onResume()
+        onPauseOrDispose { viewModel.onPause() }
+    }
     ReaderColors(shownSettings?.typography?.theme) {
         ReaderContent(onBack, onOpenSources, viewModel, settings, define, bookmarks, search, shownSettings)
     }
@@ -104,10 +108,6 @@ private fun ReaderContent(
     val chromeVisible = chromeWanted || ready == null
     page.barsShown = chromeVisible
 
-    LifecycleResumeEffect(viewModel) {
-        viewModel.onResume()
-        onPauseOrDispose { viewModel.onPause() }
-    }
     if (!chromeVisible) HideSystemBars()
     LaunchedEffect(page.navigator, highlight) { page.highlight(highlight) }
     LaunchedEffect(page.barsAsked) { if (page.barsAsked) chromeWanted = true }

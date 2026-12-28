@@ -19,7 +19,9 @@ internal val BookListItem.entry: Int?
         val count = tocCount?.takeIf { it > 0 } ?: return null
         return when {
             status == BookStatus.FINISHED -> count
+
             percent == null -> 0
+
             // An update may have taken entries away.
             else -> tocNumber?.coerceAtMost(count)
         }

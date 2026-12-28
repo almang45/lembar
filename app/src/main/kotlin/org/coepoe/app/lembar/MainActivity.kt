@@ -61,14 +61,6 @@ class MainActivity : FragmentActivity() {
 private fun LembarNavHost(navController: NavHostController) {
     fun open(route: Any) = navController.navigate(route) { launchSingleTop = true }
 
-    // Each keeps its place, and back leads home.
-    fun openTop(screen: TopScreen) =
-        navController.navigate(screen.route) {
-            popUpTo<HomeRoute> { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
-
     NavHost(
         navController = navController,
         startDestination = HomeRoute,
@@ -84,20 +76,20 @@ private fun LembarNavHost(navController: NavHostController) {
             HomeScreen(
                 onOpenBook = { open(BookRoute(it)) },
                 onOpenSources = { open(SourcesRoute) },
-                bottomBar = { LembarNavigationBar(TopScreen.HOME, ::openTop) },
+                bottomBar = { LembarNavigationBar(TopScreen.HOME, navController::openTop) },
             )
         }
         composable<LibraryRoute> {
             LibraryScreen(
                 onRead = { id, title, locatorJson -> open(ReaderRoute(id, title, locatorJson)) },
                 onOpenDetails = { open(BookRoute(it)) },
-                bottomBar = { LembarNavigationBar(TopScreen.LIBRARY, ::openTop) },
+                bottomBar = { LembarNavigationBar(TopScreen.LIBRARY, navController::openTop) },
             )
         }
         composable<SettingsRoute> {
             SettingsScreen(
                 onOpenSources = { open(SourcesRoute) },
-                bottomBar = { LembarNavigationBar(TopScreen.SETTINGS, ::openTop) },
+                bottomBar = { LembarNavigationBar(TopScreen.SETTINGS, navController::openTop) },
             )
         }
         composable<BookRoute> {
@@ -131,3 +123,11 @@ private fun LembarNavHost(navController: NavHostController) {
         }
     }
 }
+
+/** Each keeps its place, and back leads home. */
+private fun NavHostController.openTop(screen: TopScreen) =
+    navigate(screen.route) {
+        popUpTo<HomeRoute> { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
