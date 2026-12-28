@@ -106,6 +106,13 @@ class TocEntryTest {
             )
         assertEquals(listOf(1 to 3, 1 to 3, 2 to 3, 3 to 3), numbers(volumes))
 
+        val beforeVolume =
+            contents(
+                link("a.xhtml", "Prologue"),
+                link("#", "Volume 1", link("c.xhtml", "Chapter 1"), link("d.xhtml", "Chapter 2")),
+            )
+        assertEquals(listOf(1 to 3, 1 to 3, 2 to 3, 3 to 3), numbers(beforeVolume))
+
         assertEquals(List(4) { null }, numbers(contents()))
         assertEquals(List(4) { null }, numbers(contents(link("gone.xhtml", "Gone"))))
     }
