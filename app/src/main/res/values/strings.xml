@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Lembar</string>
     <string name="back">Back</string>
     <string name="sources_title">Sources</string>
@@ -50,7 +50,8 @@
     <string name="read">Read</string>
     <string name="reader_progress">%1$d%%</string>
     <string name="reader_progress_entry">%1$d/%2$d</string>
-    <string name="reader_progress_spoken">%1$d percent</string>
+    <!-- "percent" is the same for every number. -->
+    <string name="reader_progress_spoken" tools:ignore="PluralsCandidate">%1$d percent</string>
     <string name="reader_progress_entry_spoken">entry %1$d of %2$d, %3$s</string>
     <string name="reader_contents">Contents</string>
     <string name="reader_contents_empty">This book has no table of contents.</string>
