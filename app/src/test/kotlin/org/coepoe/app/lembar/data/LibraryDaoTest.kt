@@ -90,6 +90,29 @@ class LibraryDaoTest {
     }
 
     @Test
+    fun `progress sort takes finished books first and never read ones last`() =
+        runBlocking {
+            db.readingProgressDao().upsert(ReadingProgressEntity("beta", percent = 0.2, updatedAt = 1))
+            db.readingProgressDao().upsert(ReadingProgressEntity("snake_case", percent = 0.7, updatedAt = 1))
+            assertEquals(
+                listOf("Alpha 100%", "snake_case", "beta", "Ch 10", "Ch 9"),
+                books(sort = LibrarySort.PROGRESS),
+            )
+        }
+
+    @Test
+    fun `book is unread again only when it was never opened`() =
+        runBlocking {
+            suspend fun toggled(id: String): List<BookStatus?> =
+                listOf(true, false).map {
+                    db.bookDao().setFinished(id, it)
+                    db.bookDao().get(id)?.status
+                }
+            assertEquals(listOf(BookStatus.FINISHED, BookStatus.READING), toggled("beta"))
+            assertEquals(listOf(BookStatus.FINISHED, BookStatus.UNREAD), toggled("Ch 9"))
+        }
+
+    @Test
     fun `series order takes numbers first, then titles the way people read them`() =
         runBlocking {
             listOf("Ch 11", "Ch 2", "Ch 1").forEach { insert(it) { copy(seriesId = "s") } }

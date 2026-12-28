@@ -2,6 +2,9 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Lembar</string>
     <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_sources_hint">The folders that hold your books</string>
     <string name="sources_title">Sources</string>
     <string name="sources_empty">No folders yet. Add the folder that holds your books.</string>
     <string name="sources_add">Add folder</string>
@@ -20,9 +23,9 @@
     <string name="open_details">Open details</string>
     <string name="cover_of">Cover of %1$s</string>
     <string name="series_numbered">%1$s #%2$s</string>
+    <string name="home_title">Home</string>
     <string name="home_continue_reading">Continue reading</string>
     <string name="home_recently_added">Recently added</string>
-    <string name="home_open_library">Open library</string>
     <string name="home_choose_folders">Choose folders</string>
     <string name="library_title">Library</string>
     <string name="library_empty">No books yet. Add a folder under Sources, or scan again.</string>
@@ -37,10 +40,24 @@
     <string name="library_sort">Sort</string>
     <string name="library_status">Status</string>
     <string name="library_format">Format</string>
+    <string name="library_reading">Reading</string>
+    <string name="library_type">Type</string>
+    <string name="library_bookmarks_empty">No bookmarks yet.</string>
+    <string name="library_entry_spoken">entry %1$d of %2$d</string>
+    <!-- "left" is the same for every number. -->
+    <string name="library_left" tools:ignore="PluralsCandidate">%1$d left</string>
+    <string name="library_menu">Options for %1$s</string>
+    <string name="library_info">Details</string>
+    <string name="library_mark_finished">Mark as finished</string>
+    <string name="library_mark_unfinished">Mark as not finished</string>
+    <string name="library_delete">Delete</string>
+    <string name="library_delete_title">Delete “%1$s”?</string>
+    <string name="library_delete_text">Its reading position and bookmarks are deleted. The file stays in its folder, but scans no longer add it. To get the book back, remove its folder under Sources and add it again.</string>
     <string name="sort_title">Title</string>
     <string name="sort_series">Series</string>
     <string name="sort_recently_added">Recently added</string>
     <string name="sort_recently_read">Recently read</string>
+    <string name="sort_progress">Progress</string>
     <string name="status_unread">Unread</string>
     <string name="status_reading">Reading</string>
     <string name="status_finished">Finished</string>

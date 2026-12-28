@@ -125,7 +125,17 @@ private fun ReaderContent(
                 onPageTurned = { chromeWanted = false },
                 onDefine = define::define,
             )
-            ReaderBars(chromeVisible, viewModel.title, onBack, ready, locator, bookmarks, page, onOpen = { sheet = it })
+            ReaderBars(
+                visible = chromeVisible,
+                title = viewModel.title,
+                onBack = onBack,
+                book = ready,
+                locator = locator,
+                bookmarks = bookmarks,
+                page = page,
+                onEntryChanged = viewModel::onEntryChanged,
+                onOpen = { sheet = it },
+            )
             if (ready != null && shownSettings != null) {
                 ReaderSheets(
                     open = sheet,
@@ -210,8 +220,17 @@ private fun BoxScope.ReaderBars(
     locator: Locator?,
     bookmarks: BookmarksViewModel,
     page: ShownPage,
+    onEntryChanged: (TocPosition?) -> Unit,
     onOpen: (OpenSheet) -> Unit,
 ) {
+    // The files are looked through one by one.
+    val file = remember(book, locator?.href) { locator?.let { book?.publication?.chapterOf(it) } }
+    // Also while the bars are hidden, as it is stored. Not from the file alone, as one can hold many chapters.
+    val entry by produceState<TocPosition?>(null, book, file, page.settled) {
+        if (book == null || file == null) return@produceState
+        value = page.currentEntry(book.contents, file)?.let(book.contents::positionOf)
+        onEntryChanged(value)
+    }
     // The first button in the order of Tab, which would not come to one before it.
     val back = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current
@@ -240,7 +259,7 @@ private fun BoxScope.ReaderBars(
             visible && book != null,
             Modifier.align(Alignment.BottomCenter).onSizeChanged { page.bottomBar = it.height },
         ) {
-            book?.let { ReaderBottomBar(it, locator, page, onOpen) }
+            book?.let { ReaderBottomBar(it, locator, entry, page, onOpen) }
         }
     }
 }
@@ -319,16 +338,11 @@ private fun BookmarkButton(
 private fun ReaderBottomBar(
     book: ReaderState.Ready,
     locator: Locator?,
+    entry: TocPosition?,
     page: ShownPage,
     onOpen: (OpenSheet) -> Unit,
 ) {
     val publication = book.publication
-    // The files are looked through one by one.
-    val file = remember(publication, locator?.href) { locator?.let { publication.chapterOf(it) } }
-    // Not from the file alone, as one can hold many chapters.
-    val entry by produceState<TocPosition?>(null, book, file, page.settled) {
-        value = file?.let { page.currentEntry(book.contents, it) }?.let(book.contents::positionOf)
-    }
     val progression = locator?.locations?.totalProgression
     val description = LocalResources.current.progressDescription(progression, entry)
     BottomAppBar {

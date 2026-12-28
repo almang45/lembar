@@ -17,5 +17,25 @@ internal val MIGRATION_1_2 =
         }
     }
 
+internal val MIGRATION_2_3 =
+    object : Migration(2, 3) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE `book` ADD COLUMN `tocCount` INTEGER")
+            connection.execSQL("ALTER TABLE `reading_progress` ADD COLUMN `tocNumber` INTEGER")
+            connection.execSQL(
+                "CREATE TABLE IF NOT EXISTS `ignored_file` (`sourceId` TEXT NOT NULL, `uri` TEXT NOT NULL, " +
+                    "PRIMARY KEY(`sourceId`, `uri`), " +
+                    "FOREIGN KEY(`sourceId`) REFERENCES `source`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            // Without size and time the next scan reads every file once more, which counts the entries.
+            connection.execSQL("UPDATE `book_location` SET `size` = NULL, `lastModified` = NULL")
+            // Until now, opening a book left it unread.
+            connection.execSQL(
+                "UPDATE `book` SET `status` = 'READING' WHERE `status` = 'UNREAD' AND `lastOpenedAt` IS NOT NULL",
+            )
+        }
+    }
+
 /** One for every version of the schema. */
-internal fun RoomDatabase.Builder<LembarDatabase>.addLembarMigrations() = addMigrations(MIGRATION_1_2)
+internal fun RoomDatabase.Builder<LembarDatabase>.addLembarMigrations() =
+    addMigrations(MIGRATION_1_2, MIGRATION_2_3)

@@ -53,12 +53,15 @@ fun BookRow(
     book: BookListItem,
     onOpen: (id: String) -> Unit,
     modifier: Modifier = Modifier,
+    @StringRes openLabel: Int = R.string.open_details,
+    menu: @Composable (() -> Unit)? = null,
 ) {
     ListItem(
-        modifier = modifier.opensBook(book, onOpen),
+        modifier = modifier.opensBook(book, onOpen, openLabel),
         supportingContent =
             book.subtitle()?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         leadingContent = { BookCover(book.coverPath, contentDescription = null, Modifier.width(48.dp)) },
+        trailingContent = menu,
     ) {
         Text(book.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
@@ -85,7 +88,8 @@ private fun BookListItem.subtitle(): String? = seriesName?.let { seriesLabel(it,
 private fun Modifier.opensBook(
     book: BookListItem,
     onOpen: (id: String) -> Unit,
-): Modifier = clickable(onClickLabel = stringResource(R.string.open_details)) { onOpen(book.id) }
+    @StringRes label: Int = R.string.open_details,
+): Modifier = clickable(onClickLabel = stringResource(label)) { onOpen(book.id) }
 
 @StringRes
 fun BookStatus.label(): Int =

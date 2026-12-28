@@ -90,7 +90,8 @@ class LibraryScanner
             listing: FolderListing,
             onProgress: (done: Int, total: Int) -> Unit,
         ): ScanReport? {
-            val diff = diff(db.bookLocationDao().forSource(source.id), listing.files)
+            val ignored = db.bookLocationDao().ignoredUris(source.id).toSet()
+            val diff = diff(db.bookLocationDao().forSource(source.id), listing.files.filter { it.uri !in ignored })
             var failed = 0
             diff.changed.forEachIndexed { index, file ->
                 onProgress(index, diff.changed.size)
@@ -210,6 +211,7 @@ class LibraryScanner
                     description = metadata.description,
                     seriesIndex = metadata.series?.index,
                     addedAt = System.currentTimeMillis(),
+                    tocCount = result.tocCount,
                 )
             return ScannedBook(book, metadata.series?.name, result.cover, result.coverFailed)
         }

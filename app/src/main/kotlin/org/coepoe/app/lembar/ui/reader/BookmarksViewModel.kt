@@ -43,7 +43,7 @@ class BookmarksViewModel
         val bookmarks: StateFlow<List<Bookmark>> =
             dao
                 .observe(bookId)
-                .map { stored -> stored.mapNotNull { it.toBookmark() }.sortedWith(IN_BOOK_ORDER) }
+                .map { it.toBookmarks() }
                 .catch {
                     Timber.w("reading the bookmarks failed: %s", it.javaClass.simpleName)
                     emit(emptyList())
@@ -74,21 +74,22 @@ class BookmarksViewModel
             // The screen may close right after.
             viewModelScope.launch { withContext(NonCancellable) { orNull(action, write) } }
         }
+    }
 
-        private fun BookmarkEntity.toBookmark(): Bookmark? {
-            val locator =
-                try {
-                    Locator.fromJSON(JSONObject(locatorJson))
-                } catch (e: JSONException) {
-                    Timber.w("a bookmark cannot be read: %s", e.javaClass.simpleName)
-                    null
-                }
-            return locator?.let { Bookmark(id, it, excerpt) }
-        }
+// The first alone is the same for all places on about a page.
+private val IN_BOOK_ORDER =
+    compareBy<Bookmark>({ it.locator.locations.totalProgression }, { it.locator.locations.progression })
 
-        private companion object {
-            // The first alone is the same for all places on about a page.
-            val IN_BOOK_ORDER =
-                compareBy<Bookmark>({ it.locator.locations.totalProgression }, { it.locator.locations.progression })
-        }
+/** In the order of the book, without those that cannot be read. */
+internal fun List<BookmarkEntity>.toBookmarks(): List<Bookmark> =
+    mapNotNull { stored -> parseLocator(stored.locatorJson)?.let { Bookmark(stored.id, it, stored.excerpt) } }
+        .sortedWith(IN_BOOK_ORDER)
+
+/** Null when it is damaged. */
+internal fun parseLocator(json: String): Locator? =
+    try {
+        Locator.fromJSON(JSONObject(json))
+    } catch (e: JSONException) {
+        Timber.w("a stored place cannot be read: %s", e.javaClass.simpleName)
+        null
     }

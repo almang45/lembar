@@ -13,7 +13,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -33,8 +32,8 @@ import org.coepoe.app.lembar.ui.common.ScanRefreshBox
 @Composable
 fun HomeScreen(
     onOpenBook: (id: String) -> Unit,
-    onOpenLibrary: () -> Unit,
     onOpenSources: () -> Unit,
+    bottomBar: @Composable () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -44,13 +43,13 @@ fun HomeScreen(
         topBar = {
             LembarTopBar(stringResource(R.string.app_name), onBack = null) {
                 ScanButton(scanning, onScan = { viewModel.scan() })
-                TextButton(onClick = onOpenSources) { Text(stringResource(R.string.sources_title)) }
             }
         },
+        bottomBar = bottomBar,
     ) { padding ->
         ScanRefreshBox(scanning, onScan = { viewModel.scan() }, Modifier.padding(padding)) {
             LazyColumn(Modifier.fillMaxSize()) {
-                state?.let { shelves(it, onOpenBook, onOpenLibrary, onOpenSources) }
+                state?.let { shelves(it, onOpenBook, onOpenSources) }
             }
         }
     }
@@ -59,7 +58,6 @@ fun HomeScreen(
 private fun LazyListScope.shelves(
     state: HomeState,
     onOpenBook: (id: String) -> Unit,
-    onOpenLibrary: () -> Unit,
     onOpenSources: () -> Unit,
 ) {
     // Every book is in the second list, so when it is empty the library is too.
@@ -78,11 +76,6 @@ private fun LazyListScope.shelves(
         item { Shelf(stringResource(R.string.home_continue_reading), state.continueReading, onOpenBook) }
     }
     item { Shelf(stringResource(R.string.home_recently_added), state.recentlyAdded, onOpenBook) }
-    item {
-        Button(onClick = onOpenLibrary, modifier = Modifier.padding(16.dp)) {
-            Text(stringResource(R.string.home_open_library))
-        }
-    }
 }
 
 @Composable

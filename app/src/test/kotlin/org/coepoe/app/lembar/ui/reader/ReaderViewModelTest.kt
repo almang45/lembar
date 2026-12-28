@@ -18,6 +18,7 @@ import org.coepoe.app.lembar.data.BookEntity
 import org.coepoe.app.lembar.data.BookFormat
 import org.coepoe.app.lembar.data.BookLocationDao
 import org.coepoe.app.lembar.data.BookLocationEntity
+import org.coepoe.app.lembar.data.BookStatus
 import org.coepoe.app.lembar.data.BookType
 import org.coepoe.app.lembar.data.LembarDatabase
 import org.coepoe.app.lembar.data.ReadingProgressDao
@@ -86,8 +87,9 @@ class ReaderViewModelTest {
         books: BookDao = db.bookDao(),
         locations: BookLocationDao = db.bookLocationDao(),
         progress: ReadingProgressDao = db.readingProgressDao(),
+        savedState: SavedStateHandle = SavedStateHandle(mapOf("id" to "b1", "title" to "Judul")),
     ) = ReaderViewModel(
-        SavedStateHandle(mapOf("id" to "b1", "title" to "Judul")),
+        savedState,
         books,
         locations,
         progress,
@@ -148,9 +150,10 @@ class ReaderViewModelTest {
             insertBook("$FILES/book.epub")
             val books =
                 object : BookDao by db.bookDao() {
-                    override suspend fun setLastOpenedAt(
+                    override suspend fun setOpened(
                         id: String,
                         time: Long,
+                        tocCount: Int,
                     ) = throw SQLiteException("disk full")
                 }
             val locations =
@@ -223,6 +226,50 @@ class ReaderViewModelTest {
             val reopened = viewModel()
             reopened.opened()
             assertEquals(atTheEnd, reopened.locator.value)
+        }
+
+    @Test
+    fun `entry is stored with the position, and the number of entries with the book`() =
+        runBlocking {
+            val toc = """<li><a href="chapter_00001.xhtml">One</a></li><li><a href="chapter_00002.xhtml">Two</a></li>"""
+            writeBook(epub(METADATA, chapters = 3, cover = null, toc = toc))
+            insertBook("$FILES/book.epub")
+            val viewModel = viewModel()
+            viewModel.opened()
+            val book = checkNotNull(db.bookDao().get("b1"))
+            assertEquals(2 to BookStatus.READING, book.tocCount to book.status)
+
+            val place = locator("chapter_00002.xhtml")
+            viewModel.onLocatorChanged(place)
+            awaitSaved(place)
+            // The page tells the entry only later.
+            viewModel.onEntryChanged(TocPosition(2, 2, "Two"))
+            viewModel.onPause()
+            withTimeout(TIMEOUT_MS) { while (db.readingProgressDao().get("b1")?.tocNumber != 2) delay(10) }
+        }
+
+    @Test
+    fun `book opens at the asked place, but only once`() =
+        runBlocking {
+            writeBook(epub(METADATA, chapters = 3, cover = null))
+            insertBook("$FILES/book.epub")
+            val stored = locator("chapter_00001.xhtml")
+            val storedProgress = ReadingProgressEntity("b1", stored.toJSON().toString(), percent = 0.5, updatedAt = 1)
+            db.readingProgressDao().upsert(storedProgress)
+            val bookmark = locator("chapter_00003.xhtml", progression = 0.2, totalProgression = 0.7)
+            val route = mapOf("id" to "b1", "title" to "Judul", "locatorJson" to bookmark.toJSON().toString())
+            val savedState = SavedStateHandle(route)
+
+            val viewModel = viewModel(savedState = savedState)
+            viewModel.opened()
+            assertEquals(bookmark, viewModel.locator.value)
+            viewModel.onPause()
+            awaitSaved(bookmark)
+
+            db.readingProgressDao().upsert(storedProgress)
+            val restored = viewModel(savedState = savedState)
+            restored.opened()
+            assertEquals(stored, restored.locator.value)
         }
 
     @Test

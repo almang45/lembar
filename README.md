@@ -77,7 +77,7 @@ Terverifikasi 22 Des 2026 di Pixel 6, Android 17 (API 37), lewat kabel USB denga
 
 Lembar hanya membaca folder yang dipilih di layar **Sumber**, termasuk subfoldernya; cara file sampai ke folder itu bebas ([PLAN.md](PLAN.md) D3). Contoh di bawah memakai `Documents/Lembar` di penyimpanan bersama HP. Jangan pakai root penyimpanan, folder `Download` langsung, atau `Android/data`: pemilih folder Android menolaknya.
 
-Nama tombol ditulis dalam bahasa Indonesia; di HP berbahasa lain: Sumber = Sources, Tambah folder = Add folder, Pindai = Scan now, Beri izin ulang = Grant access again.
+Nama tombol ditulis dalam bahasa Indonesia; di HP berbahasa lain: Setelan = Settings, Sumber = Sources, Tambah folder = Add folder, Pindai = Scan now, Beri izin ulang = Grant access again.
 
 Langkah di bagian ini disusun dari kode app dan dokumentasi Syncthing, **belum diuji di HP**.
 
@@ -114,7 +114,7 @@ Untuk memperbarui buku, timpa file dengan nama yang sama. Pilih satu opsi per fo
 
 ### Tambahkan ke Lembar
 
-1. Di beranda, buka **Sumber** (atau **Pilih folder** kalau pustaka masih kosong).
+1. Buka **Setelan** → **Sumber** (atau **Pilih folder** di beranda kalau pustaka masih kosong).
 2. Ketuk **Tambah folder**, pilih `Documents/Lembar`, lalu setujui izin aksesnya. Folder tampil dengan status **Izin aktif** dan langsung dipindai.
 3. Setelah ada file baru, ketuk **Pindai** di beranda, Pustaka, atau Sumber (atau tarik layar ke bawah di beranda atau Pustaka). Tanpa itu, Lembar memindai sendiri saat dibuka kalau pemindaian terakhir sudah lebih dari 15 menit. Hanya file baru atau berubah yang dibaca ulang.
 
@@ -124,6 +124,7 @@ Untuk memperbarui buku, timpa file dengan nama yang sama. Pilih satu opsi per fo
 
 - **Sumber menampilkan "Folder tidak bisa dibuka: izin dicabut atau folder hilang":** pastikan foldernya masih ada, ketuk **Beri izin ulang**, lalu pilih folder yang **sama**; folder lain ditolak. Buku dan progres tetap tersimpan.
 - **Folder berstatus "Izin aktif":** pastikan file ada di HP (`adb shell ls -R /sdcard/Documents/Lembar`) dan berekstensi `.epub`. File dan folder yang namanya diawali titik dilewati.
+- **Buku pernah dihapus lewat menu ⋮ di Pustaka:** filenya tetap ada di folder, tetapi dilewati saat pemindaian, juga setelah diperbarui. Untuk mengembalikan buku itu, hapus foldernya di **Sumber**, lalu tambahkan lagi. Posisi baca dan penandanya sudah terhapus.
 - **File tidak sampai ke HP:** cek daftar item gagal di Syncthing. Penyimpanan Android menolak nama file yang memuat `" * / : < > ? \ |`; ganti namanya di mesin sumber.
 - **Dua file tampil sebagai satu buku:** `dc:identifier` keduanya sama. Lembar menganggapnya buku yang sama, jadi beri identifier yang berbeda.
 - **File rusak** dilewati tanpa pesan di layar dan dicoba lagi pada pemindaian berikutnya. Alasannya hanya ada di [Log](#log), yang cuma bisa diambil dari build debug.

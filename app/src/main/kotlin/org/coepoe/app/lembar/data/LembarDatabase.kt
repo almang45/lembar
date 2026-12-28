@@ -8,11 +8,12 @@ import androidx.room3.RoomDatabase
         SourceEntity::class,
         BookEntity::class,
         BookLocationEntity::class,
+        IgnoredFileEntity::class,
         SeriesEntity::class,
         ReadingProgressEntity::class,
         BookmarkEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class LembarDatabase : RoomDatabase() {

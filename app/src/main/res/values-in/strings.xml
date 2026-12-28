@@ -2,6 +2,9 @@
 <resources>
     <string name="app_name">Lembar</string>
     <string name="back">Kembali</string>
+    <string name="cancel">Batal</string>
+    <string name="settings_title">Setelan</string>
+    <string name="settings_sources_hint">Folder tempat buku disimpan</string>
     <string name="sources_title">Sumber</string>
     <string name="sources_empty">Belum ada folder. Tambahkan folder tempat buku disimpan.</string>
     <string name="sources_add">Tambah folder</string>
@@ -20,9 +23,9 @@
     <string name="open_details">Buka detail</string>
     <string name="cover_of">Sampul %1$s</string>
     <string name="series_numbered">%1$s #%2$s</string>
+    <string name="home_title">Beranda</string>
     <string name="home_continue_reading">Lanjutkan membaca</string>
     <string name="home_recently_added">Baru ditambahkan</string>
-    <string name="home_open_library">Buka pustaka</string>
     <string name="home_choose_folders">Pilih folder</string>
     <string name="library_title">Pustaka</string>
     <string name="library_empty">Belum ada buku. Tambahkan folder di Sumber, atau pindai lagi.</string>
@@ -37,10 +40,23 @@
     <string name="library_sort">Urutkan</string>
     <string name="library_status">Status</string>
     <string name="library_format">Format</string>
+    <string name="library_reading">Bacaan</string>
+    <string name="library_type">Jenis</string>
+    <string name="library_bookmarks_empty">Belum ada penanda.</string>
+    <string name="library_entry_spoken">entri %1$d dari %2$d</string>
+    <string name="library_left">%1$d lagi</string>
+    <string name="library_menu">Opsi untuk %1$s</string>
+    <string name="library_info">Detail</string>
+    <string name="library_mark_finished">Tandai selesai</string>
+    <string name="library_mark_unfinished">Tandai belum selesai</string>
+    <string name="library_delete">Hapus</string>
+    <string name="library_delete_title">Hapus “%1$s”?</string>
+    <string name="library_delete_text">Posisi baca dan penandanya dihapus. Filenya tetap ada di folder, tetapi tidak ditambahkan lagi saat pemindaian. Untuk mengembalikan buku ini, hapus foldernya di Sumber lalu tambahkan lagi.</string>
     <string name="sort_title">Judul</string>
     <string name="sort_series">Seri</string>
     <string name="sort_recently_added">Baru ditambahkan</string>
     <string name="sort_recently_read">Baru dibaca</string>
+    <string name="sort_progress">Progres</string>
     <string name="status_unread">Belum dibaca</string>
     <string name="status_reading">Sedang dibaca</string>
     <string name="status_finished">Selesai</string>

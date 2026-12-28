@@ -19,7 +19,10 @@ import org.coepoe.app.lembar.ui.HomeRoute
 import org.coepoe.app.lembar.ui.LibraryRoute
 import org.coepoe.app.lembar.ui.ReaderRoute
 import org.coepoe.app.lembar.ui.SeriesRoute
+import org.coepoe.app.lembar.ui.SettingsRoute
 import org.coepoe.app.lembar.ui.SourcesRoute
+import org.coepoe.app.lembar.ui.common.LembarNavigationBar
+import org.coepoe.app.lembar.ui.common.TopScreen
 import org.coepoe.app.lembar.ui.detail.BookScreen
 import org.coepoe.app.lembar.ui.detail.EditBookScreen
 import org.coepoe.app.lembar.ui.detail.SeriesScreen
@@ -27,6 +30,7 @@ import org.coepoe.app.lembar.ui.home.HomeScreen
 import org.coepoe.app.lembar.ui.library.LibraryScreen
 import org.coepoe.app.lembar.ui.reader.ReaderScreen
 import org.coepoe.app.lembar.ui.reader.onCreateWithoutNavigators
+import org.coepoe.app.lembar.ui.settings.SettingsScreen
 import org.coepoe.app.lembar.ui.sources.SourcesScreen
 import org.coepoe.app.lembar.ui.theme.LembarTheme
 import javax.inject.Inject
@@ -57,6 +61,14 @@ class MainActivity : FragmentActivity() {
 private fun LembarNavHost(navController: NavHostController) {
     fun open(route: Any) = navController.navigate(route) { launchSingleTop = true }
 
+    // Each keeps its place, and back leads home.
+    fun openTop(screen: TopScreen) =
+        navController.navigate(screen.route) {
+            popUpTo<HomeRoute> { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+
     NavHost(
         navController = navController,
         startDestination = HomeRoute,
@@ -71,14 +83,21 @@ private fun LembarNavHost(navController: NavHostController) {
         composable<HomeRoute> {
             HomeScreen(
                 onOpenBook = { open(BookRoute(it)) },
-                onOpenLibrary = { open(LibraryRoute) },
                 onOpenSources = { open(SourcesRoute) },
+                bottomBar = { LembarNavigationBar(TopScreen.HOME, ::openTop) },
             )
         }
         composable<LibraryRoute> {
             LibraryScreen(
-                onBack = { navController.popBackStack<LibraryRoute>(inclusive = true) },
-                onOpenBook = { open(BookRoute(it)) },
+                onRead = { id, title, locatorJson -> open(ReaderRoute(id, title, locatorJson)) },
+                onOpenDetails = { open(BookRoute(it)) },
+                bottomBar = { LembarNavigationBar(TopScreen.LIBRARY, ::openTop) },
+            )
+        }
+        composable<SettingsRoute> {
+            SettingsScreen(
+                onOpenSources = { open(SourcesRoute) },
+                bottomBar = { LembarNavigationBar(TopScreen.SETTINGS, ::openTop) },
             )
         }
         composable<BookRoute> {

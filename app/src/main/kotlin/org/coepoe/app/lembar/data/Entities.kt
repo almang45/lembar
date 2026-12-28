@@ -70,6 +70,8 @@ data class BookEntity(
     val lastOpenedAt: Long? = null,
     /** Set once the user edits the book; a rescan then leaves title, authors, description, series and cover alone. */
     val metadataLocked: Boolean = false,
+    /** The entries of the table of contents that lead into the book; null until a scan or the reader counted them. */
+    val tocCount: Int? = null,
 )
 
 @Entity(
@@ -106,6 +108,24 @@ data class BookLocationEntity(
     val downloadedPath: String? = null,
 )
 
+/** A file whose book the user deleted: scans pass it by, until its folder is removed and added again. */
+@Entity(
+    tableName = "ignored_file",
+    primaryKeys = ["sourceId", "uri"],
+    foreignKeys = [
+        ForeignKey(
+            entity = SourceEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["sourceId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class IgnoredFileEntity(
+    val sourceId: String,
+    val uri: String,
+)
+
 @Entity(
     tableName = "reading_progress",
     foreignKeys = [
@@ -125,6 +145,8 @@ data class ReadingProgressEntity(
     /** 0.0 to 1.0, the scale of Readium's totalProgression. */
     val percent: Double,
     val updatedAt: Long,
+    /** Which of [BookEntity.tocCount] is being read, from 1; null before the first and when it is not known. */
+    val tocNumber: Int? = null,
 )
 
 @Entity(

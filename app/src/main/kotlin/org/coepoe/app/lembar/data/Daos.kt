@@ -103,11 +103,29 @@ interface BookDao {
     suspend fun update(book: BookEntity)
 
     /** Leaves the other columns alone, so it cannot undo an edit or a running scan. */
-    @Query("UPDATE book SET lastOpenedAt = :time WHERE id = :id")
-    suspend fun setLastOpenedAt(
+    @Query(
+        "UPDATE book SET lastOpenedAt = :time, tocCount = :tocCount, " +
+            "status = CASE status WHEN 'UNREAD' THEN 'READING' ELSE status END WHERE id = :id",
+    )
+    suspend fun setOpened(
         id: String,
         time: Long,
+        tocCount: Int,
     )
+
+    /** Without [finished], the book goes back to what it was: being read once it has been opened. */
+    @Query(
+        "UPDATE book SET status = CASE WHEN :finished THEN 'FINISHED' " +
+            "WHEN lastOpenedAt IS NULL THEN 'UNREAD' ELSE 'READING' END WHERE id = :id",
+    )
+    suspend fun setFinished(
+        id: String,
+        finished: Boolean,
+    )
+
+    /** Also deletes its locations, position and bookmarks. */
+    @Query("DELETE FROM book WHERE id = :id")
+    suspend fun delete(id: String)
 
     /**
      * Stores scanned metadata and returns the id to use for the book's location. A known identity keeps
@@ -209,4 +227,10 @@ interface BookLocationDao {
 
     @Delete
     suspend fun delete(locations: List<BookLocationEntity>)
+
+    @Query("INSERT OR IGNORE INTO ignored_file SELECT sourceId, uri FROM book_location WHERE bookId = :bookId")
+    suspend fun ignoreFilesOf(bookId: String)
+
+    @Query("SELECT uri FROM ignored_file WHERE sourceId = :sourceId")
+    suspend fun ignoredUris(sourceId: String): List<String>
 }
