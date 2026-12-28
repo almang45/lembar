@@ -583,7 +583,10 @@ class LibraryScreensTest {
             fun staysOn(): Boolean {
                 var on = false
                 compose.waitForIdle()
-                scenario.onActivity { activity -> on = activity.window.decorView.allViews.any { it.keepScreenOn } }
+                scenario.onActivity { activity ->
+                    val views = activity.window.decorView.allViews
+                    on = views.any { it.keepScreenOn }
+                }
                 return on
             }
             click("Alpha")

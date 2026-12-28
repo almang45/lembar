@@ -120,12 +120,7 @@ fun NovelReader(
         val swipe =
             Modifier.chapterSwipe(
                 canPan = { page.navigator?.canPan(it) == true },
-                onSwipe = { direction ->
-                    // Pages, also those of a fixed layout, are turned by Readium itself.
-                    page.navigator
-                        ?.takeIf { it.overflow.value.scroll }
-                        ?.run { lifecycleScope.launch { openChapter(publication, steps, inReadingOrder(direction)) } }
-                },
+                onSwipe = { page.navigator?.swipeChapter(publication, steps, it) },
             )
         AndroidFragment<EpubNavigatorFragment>(
             modifier = modifier.then(swipe).then(touch),

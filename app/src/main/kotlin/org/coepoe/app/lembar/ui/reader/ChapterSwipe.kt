@@ -9,10 +9,13 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.input.DragEvent
 import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Publication
 import kotlin.math.abs
 
 private val MIN_SWIPE = 64.dp
@@ -76,10 +79,17 @@ internal class ChapterSwipe(
     }
 }
 
-/** The [direction] of a swipe as a step to the next (1) or previous (-1) chapter. */
+/** Only while scrolling: pages, also those of a fixed layout, are turned by Readium itself. */
 @OptIn(ExperimentalReadiumApi::class)
-internal fun EpubNavigatorFragment.inReadingOrder(direction: Int) =
-    if (overflow.value.readingProgression == ReadingProgression.RTL) -direction else direction
+internal fun EpubNavigatorFragment.swipeChapter(
+    publication: Publication,
+    steps: ChapterSteps,
+    direction: Int,
+) {
+    if (!overflow.value.scroll) return
+    val by = if (overflow.value.readingProgression == ReadingProgression.RTL) -direction else direction
+    lifecycleScope.launch { openChapter(publication, steps, by) }
+}
 
 /** Counts from the chapter asked for last, as the navigator reports it late, or never when it cannot be loaded. */
 internal class ChapterSteps {
