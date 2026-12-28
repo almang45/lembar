@@ -9,7 +9,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.input.DragEvent
+import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.shared.ExperimentalReadiumApi
 import kotlin.math.abs
 
@@ -73,6 +75,11 @@ internal class ChapterSwipe(
         if (event.type == DragEvent.Type.End && horizontal && direction !in pans) onSwipe(direction)
     }
 }
+
+/** The [direction] of a swipe as a step to the next (1) or previous (-1) chapter. */
+@OptIn(ExperimentalReadiumApi::class)
+internal fun EpubNavigatorFragment.inReadingOrder(direction: Int) =
+    if (overflow.value.readingProgression == ReadingProgression.RTL) -direction else direction
 
 /** Counts from the chapter asked for last, as the navigator reports it late, or never when it cannot be loaded. */
 internal class ChapterSteps {

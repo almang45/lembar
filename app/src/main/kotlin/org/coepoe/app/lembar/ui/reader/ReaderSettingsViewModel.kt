@@ -26,6 +26,7 @@ import timber.log.Timber
 import javax.inject.Inject
 
 private val SCROLL = booleanPreferencesKey("reader_scroll")
+private val VOLUME_KEYS = booleanPreferencesKey("reader_volume_keys")
 private val TYPOGRAPHY = stringPreferencesKey("reader_typography")
 
 // With the defaults, so that a later version with other ones does not change what was chosen.
@@ -34,6 +35,7 @@ private val JSON = Json { encodeDefaults = true }
 /** [ofBook] is there when this book has its own typography, and then replaces the [shared] one. */
 data class ReaderSettings(
     val scroll: Boolean = true,
+    val volumeKeys: Boolean = false,
     val shared: ReaderTypography = ReaderTypography(),
     val ofBook: ReaderTypography? = null,
 ) {
@@ -61,6 +63,7 @@ class ReaderSettingsViewModel
                 _settings.value =
                     ReaderSettings(
                         scroll = stored?.get(SCROLL) ?: true,
+                        volumeKeys = stored?.get(VOLUME_KEYS) ?: false,
                         shared = stored?.get(TYPOGRAPHY)?.let(::decode) ?: ReaderTypography(),
                         ofBook = stored?.get(bookTypography)?.let(::decode),
                     )
@@ -69,6 +72,9 @@ class ReaderSettingsViewModel
 
         /** For every book. */
         fun setScroll(scroll: Boolean) = change({ it.copy(scroll = scroll) }) { it[SCROLL] = scroll }
+
+        /** For every book. */
+        fun setVolumeKeys(on: Boolean) = change({ it.copy(volumeKeys = on) }) { it[VOLUME_KEYS] = on }
 
         /** For this book if it has its own typography, else for every book without one. */
         fun setTypography(typography: ReaderTypography) {

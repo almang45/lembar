@@ -84,6 +84,18 @@ class ReaderSettingsViewModelTest {
         }
 
     @Test
+    fun `volume keys are off at first and stay on once chosen`() =
+        runBlocking {
+            withStore { store ->
+                val settings = viewModel(store)
+                assertEquals(false, settings.loaded().volumeKeys)
+                settings.setVolumeKeys(true)
+                awaitThat { viewModel(store).loaded().volumeKeys }
+            }
+            withStore { store -> assertEquals(true, viewModel(store, book = "b2").loaded().volumeKeys) }
+        }
+
+    @Test
     fun `a book keeps its own typography until that is turned off`() =
         runBlocking {
             val shared = ReaderTypography(fontSize = 120)

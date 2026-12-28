@@ -2,6 +2,8 @@ package org.coepoe.app.lembar.ui
 
 import android.graphics.Rect
 import android.os.Looper
+import android.view.KeyEvent
+import android.view.inputmethod.BaseInputConnection
 import android.webkit.ValueCallback
 import android.webkit.WebView
 import androidx.activity.BackEventCompat
@@ -75,6 +77,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowWebView
 import timber.log.Timber
 import java.io.File
@@ -109,6 +112,18 @@ class SecondAnchorWebView : LaidOutWebView() {
         callback: ValueCallback<String>?,
     ) {
         callback?.onReceiveValue("""["c2"]""")
+    }
+}
+
+/** A page that is one screen long, so that every scroll starts at its end. */
+@Implements(WebView::class)
+class OneScreenWebView : LaidOutWebView() {
+    @Implementation
+    override fun evaluateJavascript(
+        script: String,
+        callback: ValueCallback<String>?,
+    ) {
+        if ("scrollBy" in script) callback?.onReceiveValue("false")
     }
 }
 
@@ -485,6 +500,101 @@ class LibraryScreensTest {
             awaitText("Display")
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
             scenario.awaitReader(scroll = false, chapter = 2)
+        }
+    }
+
+    /** To the window in front, as Android does. Returns the chapter on the screen after the turn. */
+    @OptIn(InternalReadiumApi::class)
+    private fun ActivityScenario<MainActivity>.press(keyCode: Int): Int? {
+        // Readium hides a page until it has loaded, and Robolectric loads none.
+        onActivity { activity ->
+            val pages =
+                activity.window.decorView.allViews
+                    .filterIsInstance<WebView>()
+                    .toList()
+            pages.forEach { page ->
+                shadowOf(page).setGlobalVisibleRect(Rect(0, 0, 400, 2_000))
+                page.webViewClient.onPageFinished(page, page.url)
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        var chapter: Int? = null
+        onActivity { activity ->
+            val dialog = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }
+            // Through the whole input pipeline, which a call of dispatchKeyEvent leaves out.
+            val window = BaseInputConnection((dialog?.window ?: activity.window).decorView, false)
+            window.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            window.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        compose.waitForIdle()
+        onActivity { activity ->
+            val views = activity.window.decorView.allViews
+            chapter = views.filterIsInstance<R2ViewPager>().firstOrNull()?.currentItem
+        }
+        return chapter
+    }
+
+    @Config(shadows = [OneScreenWebView::class])
+    @Test
+    fun `volume keys turn pages only when chosen and with no sheet open`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            awaitText("Display")
+            assertEquals("off", 0, scenario.press(KeyEvent.KEYCODE_VOLUME_DOWN))
+            click("Display")
+            click("Turn pages with the volume keys")
+            assertEquals("sheet", 0, scenario.press(KeyEvent.KEYCODE_VOLUME_DOWN))
+            compose.runOnUiThread { ShadowDialog.getLatestDialog().onBackPressed() }
+            compose.waitUntilDoesNotExist(hasText("Font size"), TIMEOUT_MS)
+
+            assertEquals(1, scenario.press(KeyEvent.KEYCODE_VOLUME_DOWN))
+            compose.waitUntilDoesNotExist(hasText("Display"), TIMEOUT_MS)
+            assertEquals(2, scenario.press(KeyEvent.KEYCODE_VOLUME_DOWN))
+            assertEquals(1, scenario.press(KeyEvent.KEYCODE_VOLUME_UP))
+            assertEquals("other key", 1, scenario.press(KeyEvent.KEYCODE_VOLUME_MUTE))
+        }
+    }
+
+    @Config(shadows = [LaidOutWebView::class])
+    @Test
+    fun `volume keys turn pages that do not scroll`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            click("Display")
+            click("Pages")
+            click("Turn pages with the volume keys")
+            compose.runOnUiThread { ShadowDialog.getLatestDialog().onBackPressed() }
+            compose.waitUntilDoesNotExist(hasText("Font size"), TIMEOUT_MS)
+            // No page is wider than the screen here, so each one is the last of its chapter.
+            assertEquals(1, scenario.press(KeyEvent.KEYCODE_VOLUME_DOWN))
+            assertEquals(0, scenario.press(KeyEvent.KEYCODE_VOLUME_UP))
+        }
+    }
+
+    @Test
+    fun `screen stays on only in the reader`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun staysOn(): Boolean {
+                var on = false
+                compose.waitForIdle()
+                scenario.onActivity { activity -> on = activity.window.decorView.allViews.any { it.keepScreenOn } }
+                return on
+            }
+            click("Alpha")
+            awaitText("Read")
+            assertEquals(false, staysOn())
+            click("Read")
+            awaitText("Display")
+            assertEquals(true, staysOn())
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            awaitText("Read")
+            assertEquals(false, staysOn())
         }
     }
 

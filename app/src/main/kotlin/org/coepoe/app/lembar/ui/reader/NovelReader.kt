@@ -35,7 +35,6 @@ import org.readium.r2.navigator.epub.css.RsProperties
 import org.readium.r2.navigator.input.InputListener
 import org.readium.r2.navigator.input.KeyEvent
 import org.readium.r2.navigator.input.TapEvent
-import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.navigator.util.DirectionalNavigationAdapter
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Layout
@@ -77,9 +76,9 @@ private val READIUM_CSS_RS =
 /**
  * The pages of [publication], and the only place that knows Readium's navigator. With [scroll] a chapter scrolls, and
  * a swipe to the side opens the start of the next or previous one; without, Readium turns pages on a swipe or a tap
- * near the edge, and [onPageTurned] follows. A change of [scroll] or [typography] keeps the place. [initialLocator] is
- * asked only when the navigator is created; null is the beginning. After that, [jumps] are followed. A new
- * [publication] needs a new [page].
+ * near the edge, and [onPageTurned] follows. With [volumeKeys] those keys turn pages in both modes. A change of
+ * [scroll] or [typography] keeps the place. [initialLocator] is asked only when the navigator is created; null is the
+ * beginning. After that, [jumps] are followed. A new [publication] needs a new [page].
  */
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
@@ -87,6 +86,7 @@ fun NovelReader(
     publication: Publication,
     scroll: Boolean,
     typography: ReaderTypography,
+    volumeKeys: Boolean,
     page: ShownPage,
     initialLocator: () -> Locator?,
     jumps: Flow<Locator>,
@@ -124,7 +124,7 @@ fun NovelReader(
                     // Pages, also those of a fixed layout, are turned by Readium itself.
                     page.navigator
                         ?.takeIf { it.overflow.value.scroll }
-                        ?.run { lifecycleScope.launch { openChapter(publication, steps, direction) } }
+                        ?.run { lifecycleScope.launch { openChapter(publication, steps, inReadingOrder(direction)) } }
                 },
             )
         AndroidFragment<EpubNavigatorFragment>(
@@ -161,6 +161,7 @@ fun NovelReader(
             }
         }
         FollowJumps(jumps, page, publication, steps)
+        if (volumeKeys) VolumeKeys(page, publication, steps, onPageTurned)
     }
 }
 
@@ -324,16 +325,16 @@ private suspend fun EpubNavigatorFragment.changeMode(
     go(block.copy(locations = block.locations.copy(progression = progression)))
 }
 
+/** [by] is 1 for the next chapter and -1 for the previous one. */
 @OptIn(ExperimentalReadiumApi::class)
-private suspend fun EpubNavigatorFragment.openChapter(
+internal suspend fun EpubNavigatorFragment.openChapter(
     publication: Publication,
     steps: ChapterSteps,
-    direction: Int,
+    by: Int,
 ) {
     // The finger is on the selection, not on the page. Readium answers only after the page has loaded, if ever.
     val selection = lifecycleScope.async { currentSelection() }
     if (withTimeoutOrNull(PAGE_TIMEOUT_MS) { selection.await() } != null) return
-    val by = if (overflow.value.readingProgression == ReadingProgression.RTL) -direction else direction
     val chapters = publication.readingOrder
     steps.step(by, chapters.size)?.let { go(chapters[it]) }
 }

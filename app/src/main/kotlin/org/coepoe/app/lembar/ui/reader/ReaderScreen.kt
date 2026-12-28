@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -101,7 +102,7 @@ private fun ReaderContent(
     if (!chromeVisible) HideSystemBars()
     LaunchedEffect(page.navigator, highlight) { page.highlight(highlight) }
 
-    Surface(Modifier.fillMaxSize()) {
+    Surface(Modifier.fillMaxSize().keepScreenOn()) {
         Box {
             ReaderPages(
                 state = state,
@@ -166,6 +167,7 @@ private fun BoxScope.ReaderPages(
                     publication = state.publication,
                     scroll = it.scroll,
                     typography = it.typography,
+                    volumeKeys = it.volumeKeys,
                     page = page,
                     // Not the collected one, which may still be from before the book was opened again.
                     initialLocator = { viewModel.locator.value },

@@ -54,6 +54,7 @@ internal fun ReaderPanel(
             labels = listOf(true to R.string.reader_mode_scroll, false to R.string.reader_mode_pages),
             onSelect = viewModel::setScroll,
         )
+        SwitchRow(R.string.reader_volume_keys, settings.volumeKeys, onChange = viewModel::setVolumeKeys)
         SwitchRow(R.string.reader_typography_book_only, settings.ofBook != null, onChange = viewModel::setBookOnly)
         TypographyControls(settings.typography, viewModel::setTypography)
     }

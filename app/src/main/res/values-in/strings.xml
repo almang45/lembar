@@ -63,6 +63,7 @@
     <string name="reader_display">Tampilan</string>
     <string name="reader_mode_scroll">Gulir</string>
     <string name="reader_mode_pages">Halaman</string>
+    <string name="reader_volume_keys">Pindah halaman dengan tombol volume</string>
     <string name="reader_typography_book_only">Tema, huruf, dan tata letak hanya untuk buku ini</string>
     <string name="reader_theme">Tema</string>
     <string name="reader_theme_light">Terang</string>
