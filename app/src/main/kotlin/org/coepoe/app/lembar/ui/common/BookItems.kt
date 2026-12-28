@@ -27,12 +27,12 @@ import org.coepoe.app.lembar.data.BookStatus
 internal fun BadgedCover(
     coverPath: String?,
     badge: String?,
-    badgeModifier: Modifier = Modifier,
-) = Box {
+    modifier: Modifier = Modifier,
+) = Box(modifier) {
     BookCover(coverPath, contentDescription = null, Modifier.fillMaxWidth())
     badge?.let {
         Badge(
-            modifier = badgeModifier.align(Alignment.TopEnd).padding(4.dp),
+            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
         ) { Text(it) }

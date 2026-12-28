@@ -63,7 +63,7 @@ internal fun LibraryCard(
             book.coverPath,
             badge = book.entriesLeft?.let { stringResource(R.string.library_left, it) },
             // Read out with the progress.
-            badgeModifier = Modifier.clearAndSetSemantics {},
+            modifier = Modifier.clearAndSetSemantics {},
         )
         Text(
             text = book.title,
