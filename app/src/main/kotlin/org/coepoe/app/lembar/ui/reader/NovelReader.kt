@@ -225,7 +225,7 @@ private fun Modifier.onTouch(action: () -> Unit) =
     }
 
 @OptIn(ExperimentalReadiumApi::class)
-private fun EpubNavigatorFragment.canPan(direction: Int) = shownPages().any { it.canScrollHorizontally(direction) }
+internal fun EpubNavigatorFragment.canPan(direction: Int) = shownPages().any { it.canScrollHorizontally(direction) }
 
 /** shortcut: a place moves a little with the font size, and is then another one; compare text if that bothers. */
 internal fun Locator.isAt(other: Locator?): Boolean {
@@ -278,17 +278,18 @@ private suspend fun EpubNavigatorFragment.changeMode(
     go(block.copy(locations = block.locations.copy(progression = progression)))
 }
 
-/** [by] is 1 for the next chapter and -1 for the previous one. */
+/** [by] is 1 for the next chapter and -1 for the previous one, which opens at its last screen when [atEnd]. */
 @OptIn(ExperimentalReadiumApi::class)
 internal suspend fun EpubNavigatorFragment.openChapter(
     publication: Publication,
     steps: ChapterSteps,
     by: Int,
+    atEnd: Boolean = false,
 ) {
     // The finger is on the selection, not on the page. Readium answers only after the page has loaded, if ever.
     val selection = lifecycleScope.async { currentSelection() }
     if (withTimeoutOrNull(PAGE_TIMEOUT_MS) { selection.await() } != null) return
-    stepChapter(publication, steps, by)
+    stepChapter(publication, steps, by, atEnd)
 }
 
 @OptIn(ExperimentalReadiumApi::class)

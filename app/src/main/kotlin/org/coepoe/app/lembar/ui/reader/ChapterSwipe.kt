@@ -18,6 +18,7 @@ import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.input.DragEvent
 import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import kotlin.math.abs
 
@@ -98,15 +99,19 @@ internal fun EpubNavigatorFragment.swipeChapter(
 internal fun EpubNavigatorFragment.inReadingOrder(direction: Int) =
     if (overflow.value.readingProgression == ReadingProgression.RTL) -direction else direction
 
-/** [by] is 1 for the next chapter and -1 for the previous one. */
+/** [by] is 1 for the next chapter and -1 for the previous one, which opens at its last screen when [atEnd]. */
 @OptIn(ExperimentalReadiumApi::class)
 internal fun EpubNavigatorFragment.stepChapter(
     publication: Publication,
     steps: ChapterSteps,
     by: Int,
+    atEnd: Boolean = false,
 ) {
     val chapters = publication.readingOrder
-    steps.step(by, chapters.size)?.let { go(chapters[it]) }
+    val chapter = steps.step(by, chapters.size)?.let(chapters::get) ?: return
+    val start = publication.locatorFromLink(chapter) ?: return
+    // Readium keeps the place until the chapter has loaded, and reports none before.
+    go(if (atEnd) start.copy(locations = Locator.Locations(progression = 1.0)) else start)
 }
 
 /** Counts from the chapter asked for last, as the navigator reports it late, or never when it cannot be loaded. */

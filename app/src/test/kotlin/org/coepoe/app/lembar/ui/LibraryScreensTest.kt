@@ -3,6 +3,7 @@ package org.coepoe.app.lembar.ui
 import android.graphics.Rect
 import android.os.Looper
 import android.view.KeyEvent
+import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.webkit.ValueCallback
 import android.webkit.WebView
@@ -77,6 +78,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowWebView
 import timber.log.Timber
@@ -87,6 +89,9 @@ import kotlin.concurrent.thread
 private const val TIMEOUT_MS = 10_000L
 
 private const val PAGE_HEIGHT = 1_000
+
+/** How far a page can scroll. */
+private const val LAST_SCREEN = 800
 
 private const val TOC =
     """<li><a href="chapter_00001.xhtml">One</a></li><li><a href="chapter_00003.xhtml">Three</a></li>"""
@@ -116,16 +121,28 @@ class SecondAnchorWebView : LaidOutWebView() {
     }
 }
 
-/** A page that is one screen long, so that every scroll starts at its end. */
+/** Every scroll by a screen is past its end, and a jump into it moves it. */
 @Implements(WebView::class)
 class OneScreenWebView : LaidOutWebView() {
+    @RealObject
+    private lateinit var view: WebView
+
     @Implementation
     override fun evaluateJavascript(
         script: String,
         callback: ValueCallback<String>?,
     ) {
         if ("scrollBy" in script) callback?.onReceiveValue("false")
+        val place = Regex("""scrollToPosition\("(.+)"\)""").find(script) ?: return
+        view.scrollTo(0, minOf((place.groupValues[1].toDouble() * PAGE_HEIGHT).toInt(), LAST_SCREEN))
     }
+}
+
+/** Three pages in a chapter, when it is 400 wide. */
+@Implements(WebView::class)
+class ThreePagesWebView : LaidOutWebView() {
+    @Implementation
+    fun computeHorizontalScrollRange() = 1_200
 }
 
 @OptIn(ExperimentalTestApi::class)
@@ -610,6 +627,80 @@ class LibraryScreensTest {
             compose.waitUntilDoesNotExist(hasText("Font size"), TIMEOUT_MS)
             assertEquals("off", 0, scenario.tap(390))
             compose.waitUntilDoesNotExist(hasContentDescription("Display"), TIMEOUT_MS)
+        }
+    }
+
+    /** The stored chapter and how far into it, after the delay of a save. */
+    private fun savedPlace(): Pair<String, Double> {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        var place = "" to -1.0
+        compose.waitUntil(TIMEOUT_MS) {
+            shadowOf(Looper.getMainLooper()).idle()
+            val json = withDatabase { it.readingProgressDao().get("b1") }?.locatorJson ?: return@waitUntil false
+            val locator = JSONObject(json)
+            val last = place
+            place = locator.getString("href") to locator.getJSONObject("locations").getDouble("progression")
+            place == last
+        }
+        return place
+    }
+
+    @Config(shadows = [OneScreenWebView::class])
+    @Test
+    fun `back from the start of a chapter leads to the end of the one before, and that is stored`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            clickIcon("Next chapter")
+            assertEquals(0, scenario.tap(10))
+            assertEquals("chapter_00001.xhtml" to 0.8, savedPlace())
+            assertEquals(1, scenario.press(KeyEvent.KEYCODE_PAGE_DOWN))
+            assertEquals("next opens at the start", "chapter_00002.xhtml" to 0.0, savedPlace())
+            assertEquals(0, scenario.press(KeyEvent.KEYCODE_PAGE_UP))
+            assertEquals("chapter_00001.xhtml" to 0.8, savedPlace())
+
+            // The bars are gone; a tap in the middle brings them back.
+            scenario.tap(200)
+            clickIcon("Next chapter")
+            assertEquals(1, scenario.chapterAfterTurn())
+            clickIcon("Previous chapter")
+            assertEquals(0, scenario.chapterAfterTurn())
+            assertEquals("a button is a jump", "chapter_00001.xhtml" to 0.0, savedPlace())
+        }
+    }
+
+    @Config(shadows = [ThreePagesWebView::class])
+    @Test
+    fun `back in pages waits for the chapter before and opens its last page`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun page(chapter: Int): WebView {
+                var page: WebView? = null
+                scenario.onActivity { activity ->
+                    val views = activity.window.decorView.allViews
+                    page = views.filterIsInstance<WebView>().first { it.url.orEmpty().endsWith("_0000$chapter.xhtml") }
+                }
+                return checkNotNull(page)
+            }
+            click("Alpha")
+            click("Read")
+            clickIcon("Display")
+            click("Pages")
+            compose.runOnUiThread { ShadowDialog.getLatestDialog().onBackPressed() }
+            compose.waitUntilDoesNotExist(hasText("Font size"), TIMEOUT_MS)
+            clickIcon("Next chapter")
+            assertEquals(1, scenario.chapterAfterTurn())
+            scenario.loadPages()
+            compose.runOnUiThread {
+                // Robolectric gives a page no width, and Readium counts the pages by it.
+                page(1).right = 400
+                page(1).visibility = View.INVISIBLE
+            }
+            assertEquals("still loading", 1, scenario.tap(10))
+            compose.runOnUiThread { page(1).visibility = View.VISIBLE }
+            assertEquals(0, scenario.chapterAfterTurn())
+            assertEquals(800, page(1).scrollX)
         }
     }
 

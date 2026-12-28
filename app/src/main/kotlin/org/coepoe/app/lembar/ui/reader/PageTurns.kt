@@ -1,13 +1,17 @@
 package org.coepoe.app.lembar.ui.reader
 
 import android.view.View
+import android.webkit.WebView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.allViews
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
@@ -17,6 +21,7 @@ import org.readium.r2.navigator.input.Key
 import org.readium.r2.navigator.input.KeyEvent
 import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Layout
 import org.readium.r2.shared.publication.Publication
 import android.view.KeyEvent as AndroidKeyEvent
 
@@ -24,6 +29,10 @@ import android.view.KeyEvent as AndroidKeyEvent
 private const val SCREEN_PART = 0.9
 
 private const val TAP_ZONES = 3
+
+/** Longer, and the reader would take the key or tap for lost. */
+private const val NEIGHBOUR_TIMEOUT_MS = 2_000L
+private const val FRAME_MS = 16L
 
 /** 1 is the next screen, -1 the previous one. */
 private val TURN_KEYS =
@@ -171,7 +180,10 @@ internal fun EpubNavigatorFragment.focusPage() {
     if (shownPages().none { it.hasFocus() }) shownPages().firstOrNull()?.requestFocus()
 }
 
-/** While scrolling, about one screen, and at the end of a chapter like a swipe. */
+/**
+ * While scrolling, about one screen, and at the end of a chapter the start of the next one, like a swipe. Back from the
+ * start of a chapter leads to the end of the one before, so that reading goes on backwards.
+ */
 @OptIn(ExperimentalReadiumApi::class)
 private suspend fun EpubNavigatorFragment.turn(
     publication: Publication,
@@ -182,10 +194,18 @@ private suspend fun EpubNavigatorFragment.turn(
     if (shownPages().none()) return
     if (overflow.value.scroll) {
         val moved = withTimeoutOrNull(PAGE_TIMEOUT_MS) { evaluate(scrollScreen(by)) }
-        if (moved == "false") openChapter(publication, steps, by)
+        if (moved == "false") openChapter(publication, steps, by, atEnd = by < 0)
     } else if (by > 0) {
         goForward()
     } else {
+        val reflowable = publication.metadata.layout != Layout.FIXED
+        if (reflowable && !canPan(inReadingOrder(by))) awaitNeighbours()
         goBackward()
     }
 }
+
+/** Readium finds the last page of the chapter before only once that has loaded, and hides it until then. */
+private suspend fun EpubNavigatorFragment.awaitNeighbours() =
+    withTimeoutOrNull(NEIGHBOUR_TIMEOUT_MS) {
+        while (view?.allViews.orEmpty().any { it is WebView && !it.isVisible }) delay(FRAME_MS)
+    }
