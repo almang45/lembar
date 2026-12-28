@@ -93,6 +93,8 @@ private const val PAGE_HEIGHT = 1_000
 /** How far a page can scroll. */
 private const val LAST_SCREEN = 800
 
+private const val CHAPTER_WIDTH = 1_200
+
 private const val TOC =
     """<li><a href="chapter_00001.xhtml">One</a></li><li><a href="chapter_00003.xhtml">Three</a></li>"""
 
@@ -142,7 +144,7 @@ class OneScreenWebView : LaidOutWebView() {
 @Implements(WebView::class)
 class ThreePagesWebView : LaidOutWebView() {
     @Implementation
-    fun computeHorizontalScrollRange() = 1_200
+    fun computeHorizontalScrollRange() = CHAPTER_WIDTH
 }
 
 @OptIn(ExperimentalTestApi::class)
