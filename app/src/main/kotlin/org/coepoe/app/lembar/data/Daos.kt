@@ -102,10 +102,14 @@ interface BookDao {
     @Update
     suspend fun update(book: BookEntity)
 
-    /** Leaves the other columns alone, so it cannot undo an edit or a running scan. */
+    /**
+     * Leaves the other columns alone, so it cannot undo an edit or a running scan. A finished book with new chapters
+     * is being read again.
+     */
     @Query(
-        "UPDATE book SET lastOpenedAt = :time, tocCount = :tocCount, " +
-            "status = CASE status WHEN 'UNREAD' THEN 'READING' ELSE status END WHERE id = :id",
+        "UPDATE book SET lastOpenedAt = :time, tocCount = :tocCount, tocCountOpened = :tocCount, " +
+            "status = CASE WHEN status = 'UNREAD' OR (status = 'FINISHED' AND :tocCount > tocCountOpened) " +
+            "THEN 'READING' ELSE status END WHERE id = :id",
     )
     suspend fun setOpened(
         id: String,
@@ -140,6 +144,8 @@ interface BookDao {
             return book.id
         }
         val metadata = if (existing.metadataLocked) existing else book
+        // Not for every changed file: the first count, or a file written again, brings nothing to read.
+        val grown = existing.tocCount != null && book.tocCount != null && book.tocCount > existing.tocCount
         update(
             book.copy(
                 id = existing.id,
@@ -159,6 +165,8 @@ interface BookDao {
                 status = existing.status,
                 addedAt = existing.addedAt,
                 lastOpenedAt = existing.lastOpenedAt,
+                tocCountOpened = existing.tocCountOpened,
+                updatedAt = if (grown) book.addedAt else existing.updatedAt,
             ),
         )
         return existing.id

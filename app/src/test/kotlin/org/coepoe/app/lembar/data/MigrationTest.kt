@@ -111,4 +111,29 @@ class MigrationTest {
                 }
             }
         }
+
+    @Test
+    fun version4KeepsTheCountsAndKnowsNoNewChapters() =
+        runBlocking {
+            helper.createDatabase(3).use {
+                it.execSQL(
+                    "INSERT INTO book (id, identity, type, format, title, status, addedAt, metadataLocked, tocCount) " +
+                        "VALUES ('b1', 'epub:1', 'NOVEL', 'EPUB', 'Judul', 'READING', 1, 0, 260)",
+                )
+                it.execSQL(
+                    "INSERT INTO reading_progress (bookId, percent, updatedAt, tocNumber) VALUES ('b1', 0.5, 1, 14)",
+                )
+            }
+
+            helper.runMigrationsAndValidate(4, listOf(MIGRATION_3_4)).use { connection ->
+                val rows =
+                    "SELECT tocCount, tocNumber, tocCountOpened, book.updatedAt, tocTitle FROM book " +
+                        "JOIN reading_progress ON bookId = book.id"
+                connection.prepare(rows).use {
+                    assertTrue(it.step())
+                    assertEquals(listOf(260L, 14L), listOf(it.getLong(0), it.getLong(1)))
+                    assertEquals(listOf(true, true, true), listOf(2, 3, 4).map(it::isNull))
+                }
+            }
+        }
 }

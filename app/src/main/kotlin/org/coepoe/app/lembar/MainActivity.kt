@@ -108,7 +108,8 @@ private fun LembarNavHost(navController: NavHostController) {
 private fun NavGraphBuilder.topScreens(navController: NavHostController) {
     composable<HomeRoute> {
         HomeScreen(
-            onOpenBook = { navController.open(BookRoute(it)) },
+            onRead = { navController.open(ReaderRoute(it.id, it.title)) },
+            onOpenDetails = { navController.open(BookRoute(it)) },
             onOpenSources = { navController.open(SourcesRoute) },
             bottomBar = { LembarNavigationBar(TopScreen.HOME, navController::openTop) },
         )

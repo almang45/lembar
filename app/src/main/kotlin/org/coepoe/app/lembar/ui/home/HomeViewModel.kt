@@ -15,6 +15,7 @@ private const val SHELF_SIZE = 20
 
 data class HomeState(
     val continueReading: List<BookListItem>,
+    val newChapters: List<BookListItem>,
     val recentlyAdded: List<BookListItem>,
 )
 
@@ -29,6 +30,7 @@ class HomeViewModel
         val state: StateFlow<HomeState?> =
             combine(
                 library.observeContinueReading(SHELF_SIZE),
+                library.observeNewChapters(SHELF_SIZE),
                 library.observeRecentlyAdded(SHELF_SIZE),
                 ::HomeState,
             ).stateWhileShown(viewModelScope, null)

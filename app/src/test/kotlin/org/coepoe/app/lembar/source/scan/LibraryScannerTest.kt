@@ -249,9 +249,12 @@ class LibraryScannerTest {
     }
 
     @Test
-    fun `update brings the new number of entries and keeps the position`() {
-        fun writeNovel(chapters: Int) {
-            val metadata = """<dc:identifier id="uid">a</dc:identifier><dc:title>A</dc:title>"""
+    fun `update brings new chapters until the book is opened and keeps the position`() {
+        fun writeNovel(
+            chapters: Int,
+            title: String = "A",
+        ) {
+            val metadata = """<dc:identifier id="uid">a</dc:identifier><dc:title>$title</dc:title>"""
             val toc = (1..chapters).joinToString("") { """<li><a href="chapter_0000$it.xhtml">$it</a></li>""" }
             write("a.epub", epub(metadata, chapters, png(), toc = toc))
         }
@@ -260,12 +263,28 @@ class LibraryScannerTest {
         val id = book("epub:a").id
         assertEquals(1, book("epub:a").tocCount)
         val progress = ReadingProgressEntity(id, percent = 0.9, updatedAt = 1, tocNumber = 1)
-        runBlocking { db.readingProgressDao().upsert(progress) }
+        runBlocking {
+            db.readingProgressDao().upsert(progress)
+            db.bookDao().setOpened(id, time = 1, tocCount = 1)
+            db.bookDao().setFinished(id, true)
+        }
+
+        fun newChapters() = runBlocking { db.libraryDao().observeNewChapters(20).first() }.map { it.id }
+
+        write("b.epub", novel("b"))
+        writeNovel(chapters = 1, title = "Longer than before")
+        scan()
+        assertEquals("written again", null to emptyList<String>(), book("epub:a").updatedAt to newChapters())
 
         writeNovel(chapters = 3)
         scan()
 
-        assertEquals(id to 3, book("epub:a").run { this.id to tocCount })
+        assertEquals(Triple(id, 3, 1), book("epub:a").run { Triple(this.id, tocCount, tocCountOpened) })
+        assertEquals(listOf(id), newChapters())
+        val added = runBlocking { db.libraryDao().observeRecentlyAdded(20).first() }
+        assertEquals("on top again", id, added.first().id)
+        runBlocking { db.bookDao().setOpened(id, time = 2, tocCount = 3) }
+        assertEquals(emptyList<String>() to BookStatus.READING, newChapters() to book("epub:a").status)
         assertEquals(progress, runBlocking { db.readingProgressDao().get(id) })
     }
 

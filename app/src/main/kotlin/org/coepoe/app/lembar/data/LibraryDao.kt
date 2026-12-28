@@ -11,7 +11,8 @@ import org.coepoe.app.lembar.source.comic.NaturalOrder
 
 private const val ITEM_COLUMNS =
     "SELECT book.id, book.title, book.authors, book.coverPath, book.seriesIndex, series.name AS seriesName, " +
-        "book.format, book.status, book.tocCount, reading_progress.percent, reading_progress.tocNumber " +
+        "book.format, book.status, book.tocCount, book.tocCountOpened, " +
+        "reading_progress.percent, reading_progress.tocNumber, reading_progress.tocTitle " +
         "FROM book LEFT JOIN series ON series.id = book.seriesId " +
         "LEFT JOIN reading_progress ON reading_progress.bookId = book.id "
 
@@ -30,9 +31,11 @@ data class BookListItem(
     val format: BookFormat,
     val status: BookStatus,
     val tocCount: Int?,
+    val tocCountOpened: Int?,
     /** Null when the book was never read; the same goes for [tocNumber], which may also be unknown. */
     val percent: Double?,
     val tocNumber: Int?,
+    val tocTitle: String?,
 )
 
 data class BookmarkOfBook(
@@ -82,7 +85,12 @@ interface LibraryDao {
     )
     fun observeContinueReading(limit: Int): Flow<List<BookListItem>>
 
-    @Query("$ITEM_COLUMNS ORDER BY book.addedAt DESC LIMIT :limit")
+    /** The books that got more entries since they were last opened. */
+    @Query("$ITEM_COLUMNS WHERE book.tocCount > book.tocCountOpened ORDER BY book.updatedAt DESC LIMIT :limit")
+    fun observeNewChapters(limit: Int): Flow<List<BookListItem>>
+
+    /** Or updated: with new chapters a book is on top again. */
+    @Query("$ITEM_COLUMNS ORDER BY COALESCE(book.updatedAt, book.addedAt) DESC LIMIT :limit")
     fun observeRecentlyAdded(limit: Int): Flow<List<BookListItem>>
 
     /** Unordered: the caller adds [inSeriesOrder]. */

@@ -19,6 +19,7 @@ class BookProgressTest {
         number: Int? = null,
         count: Int? = 260,
         status: BookStatus = BookStatus.READING,
+        opened: Int? = null,
     ) = BookListItem(
         id = "b1",
         title = "Judul",
@@ -29,8 +30,10 @@ class BookProgressTest {
         format = BookFormat.EPUB,
         status = status,
         tocCount = count,
+        tocCountOpened = opened,
         percent = percent,
         tocNumber = number,
+        tocTitle = null,
     )
 
     private fun shown(book: BookListItem) =
@@ -61,6 +64,13 @@ class BookProgressTest {
             shown(book(percent = 0.5, number = 14, count = 3)),
         )
     }
+
+    @Test
+    fun `new entries are those since the book was last opened`() =
+        assertEquals(
+            listOf(3, null, null, null),
+            listOf(book(opened = 257), book(opened = 260), book(opened = 300), book()).map { it.newEntries },
+        )
 
     @Test
     @Config(qualifiers = "in")

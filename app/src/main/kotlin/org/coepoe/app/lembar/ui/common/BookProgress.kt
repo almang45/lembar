@@ -31,6 +31,10 @@ internal val BookListItem.entry: Int?
 internal val BookListItem.entriesLeft: Int?
     get() = entry?.let { tocCount?.minus(it) }?.takeIf { it > 0 }
 
+/** How many entries came since the book was last opened; null when there are none or it is not known. */
+internal val BookListItem.newEntries: Int?
+    get() = tocCountOpened?.let { tocCount?.minus(it) }?.takeIf { it > 0 }
+
 /** "14/260" like the reader's bar, or the percent when the entry is not known. */
 internal fun Resources.bookProgressText(book: BookListItem): String =
     book.entry?.let { getString(R.string.reader_progress_entry, it, book.tocCount) } ?: progressText(book.progress)

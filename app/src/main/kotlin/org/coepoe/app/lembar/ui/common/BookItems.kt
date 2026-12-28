@@ -2,14 +2,17 @@ package org.coepoe.app.lembar.ui.common
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Badge
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -19,16 +22,35 @@ import org.coepoe.app.lembar.cover.BookCover
 import org.coepoe.app.lembar.data.BookListItem
 import org.coepoe.app.lembar.data.BookStatus
 
-/** Cover above title, for grids and shelves. */
+/** Without a description: the title is read right after it. */
+@Composable
+internal fun BadgedCover(
+    coverPath: String?,
+    badge: String?,
+    badgeModifier: Modifier = Modifier,
+) = Box {
+    BookCover(coverPath, contentDescription = null, Modifier.fillMaxWidth())
+    badge?.let {
+        Badge(
+            modifier = badgeModifier.align(Alignment.TopEnd).padding(4.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+        ) { Text(it) }
+    }
+}
+
+/** Cover above title and [details], for shelves. */
 @Composable
 fun BookCard(
     book: BookListItem,
     onOpen: (id: String) -> Unit,
     modifier: Modifier = Modifier,
+    @StringRes openLabel: Int = R.string.open_details,
+    badge: String? = null,
+    details: List<String> = listOfNotNull(book.subtitle()),
 ) {
-    Column(modifier.opensBook(book, onOpen).padding(8.dp)) {
-        // No description: the title is read right after it.
-        BookCover(book.coverPath, contentDescription = null, Modifier.fillMaxWidth())
+    Column(modifier.opensBook(book, onOpen, openLabel).padding(8.dp)) {
+        BadgedCover(book.coverPath, badge)
         Text(
             text = book.title,
             modifier = Modifier.padding(top = 4.dp),
@@ -36,7 +58,7 @@ fun BookCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        book.subtitle()?.let {
+        details.forEach {
             Text(
                 text = it,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

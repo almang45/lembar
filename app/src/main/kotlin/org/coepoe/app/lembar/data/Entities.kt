@@ -72,6 +72,10 @@ data class BookEntity(
     val metadataLocked: Boolean = false,
     /** The entries of the table of contents that lead into the book; null until a scan or the reader counted them. */
     val tocCount: Int? = null,
+    /** What [tocCount] was when the reader last opened the book: more by now means new chapters. */
+    val tocCountOpened: Int? = null,
+    /** When a scan last found more entries than before. */
+    val updatedAt: Long? = null,
 )
 
 @Entity(
@@ -147,6 +151,7 @@ data class ReadingProgressEntity(
     val updatedAt: Long,
     /** Which of [BookEntity.tocCount] is being read, from 1; null before the first and when it is not known. */
     val tocNumber: Int? = null,
+    val tocTitle: String? = null,
 )
 
 @Entity(

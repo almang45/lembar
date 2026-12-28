@@ -25,6 +25,8 @@
     <string name="series_numbered">%1$s #%2$s</string>
     <string name="home_title">Beranda</string>
     <string name="home_continue_reading">Lanjutkan membaca</string>
+    <string name="home_new_chapters">Bab baru</string>
+    <string name="home_new">%1$d baru</string>
     <string name="home_recently_added">Baru ditambahkan</string>
     <string name="home_choose_folders">Pilih folder</string>
     <string name="library_title">Pustaka</string>
