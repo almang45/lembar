@@ -18,7 +18,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,68 +36,27 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.core.view.allViews
-import androidx.room3.Room
-import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.test.core.app.ActivityScenario
-import androidx.work.testing.WorkManagerTestInitHelper
-import kotlinx.coroutines.runBlocking
-import org.coepoe.app.lembar.LembarApp
 import org.coepoe.app.lembar.MainActivity
 import org.coepoe.app.lembar.data.BookEntity
 import org.coepoe.app.lembar.data.BookFormat
-import org.coepoe.app.lembar.data.BookLocationEntity
 import org.coepoe.app.lembar.data.BookType
-import org.coepoe.app.lembar.data.LembarDatabase
 import org.coepoe.app.lembar.data.ReadingProgressEntity
-import org.coepoe.app.lembar.data.SourceEntity
-import org.coepoe.app.lembar.data.SourceKind
-import org.coepoe.app.lembar.epub.FolderProvider
-import org.coepoe.app.lembar.epub.METADATA
-import org.coepoe.app.lembar.epub.epub
 import org.json.JSONObject
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.pager.R2ViewPager
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.InternalReadiumApi
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
-import org.robolectric.shadows.ShadowWebView
-import timber.log.Timber
-import java.io.File
 import java.time.Duration
-
-private const val TIMEOUT_MS = 10_000L
-
-private const val PAGE_HEIGHT = 1_000
-
-private const val TOC =
-    """<li><a href="chapter_00001.xhtml">One</a></li><li><a href="chapter_00003.xhtml">Three</a></li>"""
-
-/** Readium waits for the layout of a page, and asks for its height; Robolectric has neither. */
-@Implements(WebView::class)
-open class LaidOutWebView : ShadowWebView() {
-    @Implementation
-    fun postVisualStateCallback(
-        requestId: Long,
-        callback: WebView.VisualStateCallback,
-    ) = callback.onComplete(requestId)
-
-    @Implementation
-    fun computeVerticalScrollRange() = PAGE_HEIGHT
-}
 
 /** Whatever it is asked, this place in it has been read. */
 @Implements(WebView::class)
@@ -114,42 +72,7 @@ class SecondAnchorWebView : LaidOutWebView() {
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
-// The real application and activity: navigation, Hilt and the database together.
-@Config(application = LembarApp::class, qualifiers = "w400dp-h2000dp")
-class LibraryScreensTest {
-    @get:Rule
-    val compose = createEmptyComposeRule()
-
-    @get:Rule
-    val folder = TemporaryFolder()
-
-    // Robolectric does not run the startup provider that initializes WorkManager.
-    @Before
-    fun setUp() = WorkManagerTestInitHelper.initializeTestWorkManager(RuntimeEnvironment.getApplication())
-
-    @After
-    fun tearDown() = Timber.uprootAll()
-
-    private fun <T> withDatabase(block: suspend (LembarDatabase) -> T): T {
-        val db =
-            Room
-                .databaseBuilder<LembarDatabase>(RuntimeEnvironment.getApplication(), "lembar.db")
-                .setDriver(AndroidSQLiteDriver())
-                .build()
-        return try {
-            runBlocking { block(db) }
-        } finally {
-            db.close()
-        }
-    }
-
-    private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), TIMEOUT_MS)
-
-    private fun click(text: String) {
-        awaitText(text)
-        compose.onNodeWithText(text).performClick()
-    }
-
+class LibraryScreensTest : AppScreens() {
     @Test
     fun `empty library points to the folders`() {
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -229,17 +152,6 @@ class LibraryScreensTest {
         }
     }
 
-    private fun addBook(toc: String = TOC) {
-        val files = folder.root
-        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 4, cover = null, toc = toc))
-        Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = files
-        withDatabase { db ->
-            db.sourceDao().insert(SourceEntity("s1", SourceKind.LOCAL_TREE, "Folder", "content://tree/1"))
-            db.bookDao().insert(BookEntity("b1", "epub:1", BookType.NOVEL, BookFormat.EPUB, "Alpha", addedAt = 1))
-            db.bookLocationDao().upsert(BookLocationEntity("l1", "b1", "s1", "content://org.example.files/book.epub"))
-        }
-    }
-
     @OptIn(InternalReadiumApi::class)
     @Test
     fun `swipes pass chapters that do not load`() {
@@ -287,7 +199,7 @@ class LibraryScreensTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")
             click("Read")
-            click("Contents")
+            clickIcon("Contents")
             awaitText("One")
             click("Three")
             compose.waitUntil(TIMEOUT_MS) {
@@ -301,21 +213,21 @@ class LibraryScreensTest {
             compose.waitUntilDoesNotExist(hasText("One"), TIMEOUT_MS)
             // The bars are gone; a tap on a page that has not loaded brings them back.
             compose.onRoot().performTouchInput { click(center) }
-            awaitText("50% · Three")
+            awaitText("50% · 2/2")
 
             compose.onNodeWithContentDescription("Add bookmark").performClick()
             compose.waitUntilAtLeastOneExists(hasContentDescription("Remove bookmark"), TIMEOUT_MS)
-            click("Contents")
+            clickIcon("Contents")
             click("One")
             compose.waitUntilDoesNotExist(hasText("Three"), TIMEOUT_MS)
             compose.onRoot().performTouchInput { click(center) }
-            awaitText("0% · One")
-            click("Contents")
+            awaitText("0% · 1/2")
+            clickIcon("Contents")
             click("Bookmarks")
             click("50%")
             compose.waitUntilDoesNotExist(hasText("Bookmarks"), TIMEOUT_MS)
             compose.onRoot().performTouchInput { click(center) }
-            awaitText("50% · Three")
+            awaitText("50% · 2/2")
             compose.onNodeWithContentDescription("Remove bookmark").performClick()
             compose.waitUntilAtLeastOneExists(hasContentDescription("Add bookmark"), TIMEOUT_MS)
 
@@ -326,7 +238,7 @@ class LibraryScreensTest {
             click("35%")
             compose.waitUntilDoesNotExist(hasText("Search in this book"), TIMEOUT_MS)
             compose.onRoot().performTouchInput { click(center) }
-            awaitText("35% · One")
+            awaitText("35% · 1/2")
         }
     }
 
@@ -350,30 +262,30 @@ class LibraryScreensTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")
             click("Read")
-            awaitText("C1")
+            awaitText("1/2")
             scenario.loadThirdPage()
             // Readium waits a moment before it reports a place.
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
-            awaitText("50% · C2")
+            awaitText("50% · 2/2")
         }
     }
 
     // Otherwise text has no real width.
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
-    fun `long title in the bar is cut to one line and read out in full`() {
+    fun `progress in the bar fits on one line and is read out with the title`() {
         val title = "Natural Performance ".repeat(50).trim()
         addBook("""<li><a href="chapter_00001.xhtml">$title</a></li>""")
         ActivityScenario.launch(MainActivity::class.java).use {
             click("Alpha")
             click("Read")
-            compose.waitUntilAtLeastOneExists(hasContentDescription(title, substring = true), TIMEOUT_MS)
+            awaitIcon("entry 1 of 1, $title")
             val layouts = mutableListOf<TextLayoutResult>()
             compose
                 .onNodeWithContentDescription(title, substring = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val layout = layouts.single()
-            assertEquals(1 to true, layout.lineCount to layout.isLineEllipsized(0))
+            assertEquals(1 to false, layout.lineCount to layout.isLineEllipsized(0))
         }
     }
 
@@ -391,13 +303,13 @@ class LibraryScreensTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")
             click("Read")
-            awaitText("Contents")
+            awaitIcon("Contents")
             scenario.loadThirdPage()
             compose.waitUntil(TIMEOUT_MS) {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
                 savedProgression() == 0.43
             }
-            click("Contents")
+            clickIcon("Contents")
             // Robolectric runs no script, so the page stays where it is.
             click("Three")
             compose.waitUntilDoesNotExist(hasText("One"), TIMEOUT_MS)
@@ -463,7 +375,7 @@ class LibraryScreensTest {
             click("Alpha")
             click("Read")
             scenario.awaitReader(scroll = true, chapter = 2)
-            click("Display")
+            clickIcon("Display")
             click("Pages")
             scenario.awaitReader(scroll = false, chapter = 2)
             click("Scroll")
@@ -480,11 +392,36 @@ class LibraryScreensTest {
             // The page has not loaded: Readium must not skip it for a tap on the edge, which a swipe is to it as well,
             // nor must the swipe between scrolling chapters.
             compose.onRoot().performTouchInput { click(centerRight - Offset(20f, 0f)) }
-            compose.waitUntilDoesNotExist(hasText("Display"), TIMEOUT_MS)
+            compose.waitUntilDoesNotExist(hasContentDescription("Display"), TIMEOUT_MS)
             compose.onRoot().performTouchInput { swipeRight() }
-            awaitText("Display")
+            awaitIcon("Display")
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
             scenario.awaitReader(scroll = false, chapter = 2)
+        }
+    }
+
+    @Test
+    fun `screen stays on only in the reader`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun staysOn(): Boolean {
+                var on = false
+                compose.waitForIdle()
+                scenario.onActivity { activity ->
+                    val views = activity.window.decorView.allViews
+                    on = views.any { it.keepScreenOn }
+                }
+                return on
+            }
+            click("Alpha")
+            awaitText("Read")
+            assertEquals(false, staysOn())
+            click("Read")
+            awaitIcon("Display")
+            assertEquals(true, staysOn())
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            awaitText("Read")
+            assertEquals(false, staysOn())
         }
     }
 

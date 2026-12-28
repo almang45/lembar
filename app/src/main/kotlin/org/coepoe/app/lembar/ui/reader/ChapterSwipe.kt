@@ -3,14 +3,23 @@ package org.coepoe.app.lembar.ui.reader
 import android.graphics.PointF
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.input.DragEvent
+import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
 import kotlin.math.abs
 
 private val MIN_SWIPE = 64.dp
@@ -74,10 +83,41 @@ internal class ChapterSwipe(
     }
 }
 
+/** Only while scrolling: pages, also those of a fixed layout, are turned by Readium itself. */
+@OptIn(ExperimentalReadiumApi::class)
+internal fun EpubNavigatorFragment.swipeChapter(
+    publication: Publication,
+    steps: ChapterSteps,
+    direction: Int,
+) {
+    if (!overflow.value.scroll) return
+    lifecycleScope.launch { openChapter(publication, steps, inReadingOrder(direction)) }
+}
+
+/** 1 is to the right in [direction], and the next page or chapter in the result. */
+@OptIn(ExperimentalReadiumApi::class)
+internal fun EpubNavigatorFragment.inReadingOrder(direction: Int) =
+    if (overflow.value.readingProgression == ReadingProgression.RTL) -direction else direction
+
+/** [by] is 1 for the next chapter and -1 for the previous one, which opens at its last screen when [atEnd]. */
+@OptIn(ExperimentalReadiumApi::class)
+internal fun EpubNavigatorFragment.stepChapter(
+    publication: Publication,
+    steps: ChapterSteps,
+    by: Int,
+    atEnd: Boolean = false,
+) {
+    val chapters = publication.readingOrder
+    val chapter = steps.step(by, chapters.size)?.let(chapters::get) ?: return
+    val start = publication.locatorFromLink(chapter) ?: return
+    // Readium keeps the place until the chapter has loaded, and reports none before.
+    go(if (atEnd) start.copy(locations = Locator.Locations(progression = 1.0)) else start)
+}
+
 /** Counts from the chapter asked for last, as the navigator reports it late, or never when it cannot be loaded. */
 internal class ChapterSteps {
-    private var reported: Int? = null
-    private var requested: Int? = null
+    private var reported by mutableStateOf<Int?>(null)
+    private var requested by mutableStateOf<Int?>(null)
 
     fun onReported(chapter: Int?) {
         // The same one again is a late report from before the request.
@@ -95,11 +135,17 @@ internal class ChapterSteps {
         requested = chapter
     }
 
+    /** Where [step] would go; null when there is no such chapter. */
+    fun target(
+        by: Int,
+        chapters: Int,
+    ): Int? = (requested ?: reported)?.plus(by)?.takeIf { it in 0 until chapters }
+
     fun step(
         by: Int,
         chapters: Int,
     ): Int? {
-        val target = (requested ?: reported)?.plus(by)?.takeIf { it in 0 until chapters }
+        val target = target(by, chapters)
         if (target != null) requested = target
         return target
     }

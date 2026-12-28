@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Lembar</string>
     <string name="back">Back</string>
     <string name="sources_title">Sources</string>
@@ -49,6 +49,10 @@
     <string name="book_series">Series: %1$s</string>
     <string name="read">Read</string>
     <string name="reader_progress">%1$d%%</string>
+    <string name="reader_progress_entry">%1$d/%2$d</string>
+    <!-- "percent" is the same for every number. -->
+    <string name="reader_progress_spoken" tools:ignore="PluralsCandidate">%1$d percent</string>
+    <string name="reader_progress_entry_spoken">entry %1$d of %2$d, %3$s</string>
     <string name="reader_contents">Contents</string>
     <string name="reader_contents_empty">This book has no table of contents.</string>
     <string name="reader_bookmarks">Bookmarks</string>
@@ -63,6 +67,10 @@
     <string name="reader_display">Display</string>
     <string name="reader_mode_scroll">Scroll</string>
     <string name="reader_mode_pages">Pages</string>
+    <string name="reader_tap_zones">Tap the left or right side to turn pages</string>
+    <string name="reader_volume_keys">Turn pages with the volume and media keys</string>
+    <string name="reader_chapter_previous">Previous chapter</string>
+    <string name="reader_chapter_next">Next chapter</string>
     <string name="reader_typography_book_only">Theme, font and layout only for this book</string>
     <string name="reader_theme">Theme</string>
     <string name="reader_theme_light">Light</string>

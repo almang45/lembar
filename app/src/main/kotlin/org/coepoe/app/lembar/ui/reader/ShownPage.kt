@@ -16,6 +16,7 @@ import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
 
 private const val HIGHLIGHT = "search"
 
@@ -30,6 +31,42 @@ class ShownPage {
 
     /** Grows each time the page has come to rest. */
     internal var settled by mutableIntStateOf(0)
+
+    internal val steps = ChapterSteps()
+
+    /** Since the last layout: the locator also changes when a chapter has loaded, which turns no page. */
+    internal var touched = false
+
+    /** Whether the bars are over the page, or on their way there. */
+    internal var barsShown = false
+
+    /** In pixels. */
+    internal var topBar = 0
+    internal var bottomBar = 0
+
+    /** Whether a control in the bars has the focus. */
+    internal var barFocused = false
+
+    /** For the bars to show and take the focus from the page. */
+    internal var barsAsked by mutableStateOf(false)
+
+    /** The part of the screen, up to 1, under the bar that a turn moves towards: the bottom one when [by] is 1. */
+    internal fun covered(by: Int): Double {
+        val view = navigator?.shownPages()?.firstOrNull()?.takeIf { barsShown && it.height > 0 } ?: return 0.0
+        val top = IntArray(2).also(view::getLocationInWindow)[1]
+        // Readium keeps the page clear of a cutout, which the bars cover as well.
+        val covered = if (by > 0) top + view.height - (view.rootView.height - bottomBar) else topBar - top
+        return covered.coerceAtLeast(0).toDouble() / view.height
+    }
+
+    /** For a button: also with text selected, and the bars stay. */
+    internal fun stepChapter(
+        publication: Publication,
+        by: Int,
+    ) {
+        touched = false
+        navigator?.stepChapter(publication, steps, by)
+    }
 
     /** The index of the entry being read in [chapter], as far as the page tells. */
     internal suspend fun currentEntry(

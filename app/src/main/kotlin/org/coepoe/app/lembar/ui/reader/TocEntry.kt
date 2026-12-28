@@ -21,6 +21,13 @@ data class TocEntry(
     val locator: Locator? = null,
 )
 
+/** The entry called [title] is the [number]th, from 1, of the [count] entries that lead into the book. */
+internal data class TocPosition(
+    val number: Int,
+    val count: Int,
+    val title: String,
+)
+
 /** The table of contents from top to bottom, with every entry before the ones under it. */
 internal suspend fun Publication.tocEntries(): List<TocEntry> {
     // Not the locators of Readium's links, which do not tell how far into the book they are.
@@ -66,6 +73,13 @@ internal fun List<TocEntry>.currentIndex(
             entries.lastOrNull { it.value.anchor == null || it.value.anchor in passed } ?: entries.first()
         }
     return current.index
+}
+
+/** Where the entry at [index] is among those that lead into the book; null when it does not itself. */
+internal fun List<TocEntry>.positionOf(index: Int): TocPosition? {
+    val entry = get(index)
+    if (entry.locator == null) return null
+    return TocPosition(take(index + 1).count { it.locator != null }, count { it.locator != null }, entry.title)
 }
 
 /** Returns those of [anchors] that start on the page on the screen or before it. */

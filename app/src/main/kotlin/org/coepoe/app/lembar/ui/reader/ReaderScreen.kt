@@ -1,6 +1,8 @@
 package org.coepoe.app.lembar.ui.reader
 
 import androidx.activity.compose.LocalActivity
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,10 +34,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +102,7 @@ private fun ReaderContent(
     val highlight by search.shown.collectAsStateWithLifecycle()
     // Without pages there is nothing to tap that would bring the chrome back.
     val chromeVisible = chromeWanted || ready == null
+    page.barsShown = chromeVisible
 
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
@@ -100,8 +110,9 @@ private fun ReaderContent(
     }
     if (!chromeVisible) HideSystemBars()
     LaunchedEffect(page.navigator, highlight) { page.highlight(highlight) }
+    LaunchedEffect(page.barsAsked) { if (page.barsAsked) chromeWanted = true }
 
-    Surface(Modifier.fillMaxSize()) {
+    Surface(Modifier.fillMaxSize().keepScreenOn()) {
         Box {
             ReaderPages(
                 state = state,
@@ -166,6 +177,8 @@ private fun BoxScope.ReaderPages(
                     publication = state.publication,
                     scroll = it.scroll,
                     typography = it.typography,
+                    tapZones = it.tapZones,
+                    volumeKeys = it.volumeKeys,
                     page = page,
                     // Not the collected one, which may still be from before the book was opened again.
                     initialLocator = { viewModel.locator.value },
@@ -199,18 +212,36 @@ private fun BoxScope.ReaderBars(
     page: ShownPage,
     onOpen: (OpenSheet) -> Unit,
 ) {
-    AnimatedVisibility(visible, Modifier.align(Alignment.TopCenter)) {
-        LembarTopBar(title, onBack) {
-            if (book?.publication?.isSearchable == true) {
-                IconButton(onClick = { onOpen(OpenSheet.SEARCH) }) {
-                    Icon(painterResource(R.drawable.ic_search), stringResource(R.string.reader_search))
+    // The first button in the order of Tab, which would not come to one before it.
+    val back = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
+    Box(Modifier.matchParentSize().onFocusChanged { page.barFocused = it.hasFocus }) {
+        AnimatedVisibility(
+            visible,
+            Modifier.align(Alignment.TopCenter).onSizeChanged { page.topBar = it.height },
+        ) {
+            LembarTopBar(title, onBack, back) {
+                if (book?.publication?.isSearchable == true) {
+                    IconButton(onClick = { onOpen(OpenSheet.SEARCH) }) {
+                        Icon(painterResource(R.drawable.ic_search), stringResource(R.string.reader_search))
+                    }
                 }
+                if (book != null) locator?.let { BookmarkButton(bookmarks, it, page) }
             }
-            if (book != null) locator?.let { BookmarkButton(bookmarks, it, page) }
+            LaunchedEffect(page.barsAsked) {
+                if (!page.barsAsked) return@LaunchedEffect
+                // Buttons take no focus in touch mode, which Escape does not end.
+                inputMode.requestInputMode(InputMode.Keyboard)
+                back.requestFocus()
+                page.barsAsked = false
+            }
         }
-    }
-    AnimatedVisibility(visible && book != null, Modifier.align(Alignment.BottomCenter)) {
-        book?.let { ReaderBottomBar(it, locator, page, onOpen) }
+        AnimatedVisibility(
+            visible && book != null,
+            Modifier.align(Alignment.BottomCenter).onSizeChanged { page.bottomBar = it.height },
+        ) {
+            book?.let { ReaderBottomBar(it, locator, page, onOpen) }
+        }
     }
 }
 
@@ -295,23 +326,43 @@ private fun ReaderBottomBar(
     // The files are looked through one by one.
     val file = remember(publication, locator?.href) { locator?.let { publication.chapterOf(it) } }
     // Not from the file alone, as one can hold many chapters.
-    val title by produceState<String?>(null, book, file, page.settled) {
-        value = file?.let { page.currentEntry(book.contents, it) }?.let { book.contents[it].title }
+    val entry by produceState<TocPosition?>(null, book, file, page.settled) {
+        value = file?.let { page.currentEntry(book.contents, it) }?.let(book.contents::positionOf)
     }
-    val progress = LocalResources.current.progressText(locator?.locations?.totalProgression, title)
+    val progression = locator?.locations?.totalProgression
+    val description = LocalResources.current.progressDescription(progression, entry)
     BottomAppBar {
+        ChapterButton(publication, page, -1, R.drawable.ic_chapter_previous, R.string.reader_chapter_previous)
         Text(
-            progress,
-            Modifier.weight(1f).padding(horizontal = 16.dp).semantics { contentDescription = progress },
+            LocalResources.current.progressText(progression, entry),
+            Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = description },
             overflow = TextOverflow.Ellipsis,
             maxLines = 1,
         )
-        TextButton(onClick = { onOpen(OpenSheet.CONTENTS) }) { Text(stringResource(R.string.reader_contents)) }
+        ChapterButton(publication, page, 1, R.drawable.ic_chapter_next, R.string.reader_chapter_next)
+        IconButton(onClick = { onOpen(OpenSheet.CONTENTS) }) {
+            Icon(painterResource(R.drawable.ic_contents), stringResource(R.string.reader_contents))
+        }
         if (publication.hasPanel) {
-            TextButton(onClick = { onOpen(OpenSheet.DISPLAY) }) { Text(stringResource(R.string.reader_display)) }
+            val display = stringResource(R.string.reader_display)
+            TextButton(onClick = { onOpen(OpenSheet.DISPLAY) }) {
+                Text("Aa", Modifier.clearAndSetSemantics { contentDescription = display })
+            }
         }
     }
 }
+
+@Composable
+private fun ChapterButton(
+    publication: Publication,
+    page: ShownPage,
+    by: Int,
+    @DrawableRes icon: Int,
+    @StringRes label: Int,
+) = IconButton(
+    onClick = { page.stepChapter(publication, by) },
+    enabled = page.steps.target(by, publication.readingOrder.size) != null,
+) { Icon(painterResource(icon), stringResource(label)) }
 
 /** A fixed layout is always shown in pages. */
 private val Publication.hasPanel get() = metadata.layout != Layout.FIXED

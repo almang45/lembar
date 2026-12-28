@@ -84,6 +84,23 @@ class ReaderSettingsViewModelTest {
         }
 
     @Test
+    fun `volume keys are off and tap zones on until chosen otherwise`() =
+        runBlocking {
+            withStore { store ->
+                val settings = viewModel(store)
+                assertEquals(false, settings.loaded().volumeKeys)
+                assertEquals(true, settings.loaded().tapZones)
+                settings.setVolumeKeys(true)
+                settings.setTapZones(false)
+                awaitThat { viewModel(store).loaded().run { volumeKeys && !tapZones } }
+            }
+            withStore { store ->
+                val stored = viewModel(store, book = "b2").loaded()
+                assertEquals(ReaderSettings(volumeKeys = true, tapZones = false), stored)
+            }
+        }
+
+    @Test
     fun `a book keeps its own typography until that is turned off`() =
         runBlocking {
             val shared = ReaderTypography(fontSize = 120)
