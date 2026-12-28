@@ -7,6 +7,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.fragment.app.FragmentActivity
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -59,8 +60,6 @@ class MainActivity : FragmentActivity() {
 
 @Composable
 private fun LembarNavHost(navController: NavHostController) {
-    fun open(route: Any) = navController.navigate(route) { launchSingleTop = true }
-
     NavHost(
         navController = navController,
         startDestination = HomeRoute,
@@ -72,32 +71,13 @@ private fun LembarNavHost(navController: NavHostController) {
         predictivePopEnterTransition = { EnterTransition.None },
         predictivePopExitTransition = { ExitTransition.None },
     ) {
-        composable<HomeRoute> {
-            HomeScreen(
-                onOpenBook = { open(BookRoute(it)) },
-                onOpenSources = { open(SourcesRoute) },
-                bottomBar = { LembarNavigationBar(TopScreen.HOME, navController::openTop) },
-            )
-        }
-        composable<LibraryRoute> {
-            LibraryScreen(
-                onRead = { id, title, locatorJson -> open(ReaderRoute(id, title, locatorJson)) },
-                onOpenDetails = { open(BookRoute(it)) },
-                bottomBar = { LembarNavigationBar(TopScreen.LIBRARY, navController::openTop) },
-            )
-        }
-        composable<SettingsRoute> {
-            SettingsScreen(
-                onOpenSources = { open(SourcesRoute) },
-                bottomBar = { LembarNavigationBar(TopScreen.SETTINGS, navController::openTop) },
-            )
-        }
+        topScreens(navController)
         composable<BookRoute> {
             BookScreen(
                 onBack = { navController.popBackStack<BookRoute>(inclusive = true) },
-                onEdit = { open(EditBookRoute(it)) },
-                onRead = { id, title -> open(ReaderRoute(id, title)) },
-                onOpenSeries = { id, name -> open(SeriesRoute(id, name)) },
+                onEdit = { navController.open(EditBookRoute(it)) },
+                onRead = { id, title -> navController.open(ReaderRoute(id, title)) },
+                onOpenSeries = { id, name -> navController.open(SeriesRoute(id, name)) },
             )
         }
         composable<ReaderRoute> {
@@ -115,7 +95,7 @@ private fun LembarNavHost(navController: NavHostController) {
         composable<SeriesRoute> {
             SeriesScreen(
                 onBack = { navController.popBackStack<SeriesRoute>(inclusive = true) },
-                onOpenBook = { open(BookRoute(it)) },
+                onOpenBook = { navController.open(BookRoute(it)) },
             )
         }
         composable<SourcesRoute> {
@@ -123,6 +103,32 @@ private fun LembarNavHost(navController: NavHostController) {
         }
     }
 }
+
+/** Those of the bottom bar. */
+private fun NavGraphBuilder.topScreens(navController: NavHostController) {
+    composable<HomeRoute> {
+        HomeScreen(
+            onOpenBook = { navController.open(BookRoute(it)) },
+            onOpenSources = { navController.open(SourcesRoute) },
+            bottomBar = { LembarNavigationBar(TopScreen.HOME, navController::openTop) },
+        )
+    }
+    composable<LibraryRoute> {
+        LibraryScreen(
+            onRead = { id, title, locatorJson -> navController.open(ReaderRoute(id, title, locatorJson)) },
+            onOpenDetails = { navController.open(BookRoute(it)) },
+            bottomBar = { LembarNavigationBar(TopScreen.LIBRARY, navController::openTop) },
+        )
+    }
+    composable<SettingsRoute> {
+        SettingsScreen(
+            onOpenSources = { navController.open(SourcesRoute) },
+            bottomBar = { LembarNavigationBar(TopScreen.SETTINGS, navController::openTop) },
+        )
+    }
+}
+
+private fun NavHostController.open(route: Any) = navigate(route) { launchSingleTop = true }
 
 /** Each keeps its place, and back leads home. */
 private fun NavHostController.openTop(screen: TopScreen) =
