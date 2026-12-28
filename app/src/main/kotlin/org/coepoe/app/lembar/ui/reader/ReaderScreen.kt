@@ -4,8 +4,8 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -23,12 +23,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -39,9 +45,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.coepoe.app.lembar.R
 import org.coepoe.app.lembar.ui.common.LembarTopBar
 import org.readium.r2.shared.publication.Layout
-import kotlin.math.roundToInt
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.indexOfFirstWithHref
 
-private const val PERCENT = 100
+private enum class OpenSheet { CONTENTS, DISPLAY }
 
 @Composable
 fun ReaderScreen(
@@ -68,13 +76,12 @@ private fun ReaderContent(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val locator by viewModel.locator.collectAsStateWithLifecycle()
-    var panelOpen by rememberSaveable { mutableStateOf(false) }
+    var sheet by rememberSaveable { mutableStateOf<OpenSheet?>(null) }
     var chromeWanted by rememberSaveable { mutableStateOf(true) }
     val ready = state as? ReaderState.Ready
+    val page = remember(ready) { ShownPage() }
     // Without pages there is nothing to tap that would bring the chrome back.
     val chromeVisible = chromeWanted || ready == null
-    // A fixed layout is always shown in pages.
-    val hasPanel = ready != null && ready.publication.metadata.layout != Layout.FIXED
 
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
@@ -84,49 +91,34 @@ private fun ReaderContent(
 
     Surface(Modifier.fillMaxSize()) {
         Box {
-            when (val current = state) {
-                ReaderState.Opening -> {
-                    CircularProgressIndicator(Modifier.align(Alignment.Center))
-                }
-
-                ReaderState.Failed -> {
-                    OpenError(onOpenSources, Modifier.align(Alignment.Center))
-                }
-
-                is ReaderState.Ready -> {
-                    shownSettings?.let {
-                        NovelReader(
-                            publication = current.publication,
-                            scroll = it.scroll,
-                            typography = it.typography,
-                            // Not the collected one, which may still be from before the book was opened again.
-                            initialLocator = { viewModel.locator.value },
-                            onLocatorChanged = viewModel::onLocatorChanged,
-                            onCenterTap = { chromeWanted = !chromeWanted },
-                            // The bars cover the first and last lines of a page.
-                            onPageTurned = { chromeWanted = false },
-                            onAccessLost = viewModel::onAccessLost,
-                            onDefine = define::define,
-                            // Readium itself only keeps clear of a cutout at the top and bottom.
-                            modifier =
-                                Modifier
-                                    .fillMaxSize()
-                                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
-                        )
-                    }
-                }
-            }
-            AnimatedVisibility(chromeVisible, Modifier.align(Alignment.TopCenter)) {
-                LembarTopBar(viewModel.title, onBack)
-            }
-            AnimatedVisibility(
-                visible = chromeVisible && ready != null,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                ReaderBottomBar(locator?.locations?.totalProgression, hasPanel, onOpenPanel = { panelOpen = true })
-            }
-            shownSettings?.takeIf { hasPanel && panelOpen }?.let {
-                ReaderPanel(it, settings, onDismiss = { panelOpen = false })
+            ReaderPages(
+                state = state,
+                settings = shownSettings,
+                viewModel = viewModel,
+                page = page,
+                onOpenSources = onOpenSources,
+                onCenterTap = { chromeWanted = !chromeWanted },
+                // The bars cover the first and last lines of a page.
+                onPageTurned = { chromeWanted = false },
+                onDefine = define::define,
+            )
+            ReaderBars(chromeVisible, viewModel.title, onBack, ready, locator, page, onOpen = { sheet = it })
+            if (ready != null && shownSettings != null) {
+                ReaderSheets(
+                    open = sheet,
+                    book = ready,
+                    locator = locator,
+                    page = page,
+                    shownSettings = shownSettings,
+                    settings = settings,
+                    onJump = {
+                        sheet = null
+                        // The bars would cover the place.
+                        chromeWanted = false
+                        viewModel.jumpTo(it)
+                    },
+                    onDismiss = { sheet = null },
+                )
             }
             DefineSheet(define, shownSettings?.typography?.theme ?: ReaderTheme.LIGHT)
         }
@@ -134,22 +126,134 @@ private fun ReaderContent(
 }
 
 @Composable
-private fun ReaderBottomBar(
-    progression: Double?,
-    hasPanel: Boolean,
-    onOpenPanel: () -> Unit,
+private fun BoxScope.ReaderPages(
+    state: ReaderState,
+    settings: ReaderSettings?,
+    viewModel: ReaderViewModel,
+    page: ShownPage,
+    onOpenSources: () -> Unit,
+    onCenterTap: () -> Unit,
+    onPageTurned: () -> Unit,
+    onDefine: (String) -> Unit,
 ) {
-    BottomAppBar {
-        progression?.let {
-            Text(
-                stringResource(R.string.reader_progress, (it * PERCENT).roundToInt()),
-                Modifier.padding(horizontal = 16.dp),
-            )
+    when (state) {
+        ReaderState.Opening -> {
+            CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
-        Spacer(Modifier.weight(1f))
-        if (hasPanel) TextButton(onClick = onOpenPanel) { Text(stringResource(R.string.reader_display)) }
+
+        ReaderState.Failed -> {
+            OpenError(onOpenSources, Modifier.align(Alignment.Center))
+        }
+
+        is ReaderState.Ready -> {
+            settings?.let {
+                NovelReader(
+                    publication = state.publication,
+                    scroll = it.scroll,
+                    typography = it.typography,
+                    page = page,
+                    // Not the collected one, which may still be from before the book was opened again.
+                    initialLocator = { viewModel.locator.value },
+                    jumps = viewModel.jumps,
+                    onLocatorChanged = viewModel::onLocatorChanged,
+                    onCenterTap = onCenterTap,
+                    onPageTurned = onPageTurned,
+                    onAccessLost = viewModel::onAccessLost,
+                    onDefine = onDefine,
+                    // Readium itself only keeps clear of a cutout at the top and bottom.
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
+                )
+            }
+        }
     }
 }
+
+/** Over the pages; the bottom one only when there are any. */
+@Composable
+private fun BoxScope.ReaderBars(
+    visible: Boolean,
+    title: String,
+    onBack: () -> Unit,
+    book: ReaderState.Ready?,
+    locator: Locator?,
+    page: ShownPage,
+    onOpen: (OpenSheet) -> Unit,
+) {
+    AnimatedVisibility(visible, Modifier.align(Alignment.TopCenter)) {
+        LembarTopBar(title, onBack)
+    }
+    AnimatedVisibility(visible && book != null, Modifier.align(Alignment.BottomCenter)) {
+        book?.let { ReaderBottomBar(it, locator, page, onOpen) }
+    }
+}
+
+@Composable
+private fun ReaderSheets(
+    open: OpenSheet?,
+    book: ReaderState.Ready,
+    locator: Locator?,
+    page: ShownPage,
+    shownSettings: ReaderSettings,
+    settings: ReaderSettingsViewModel,
+    onJump: (Locator) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    when (open) {
+        OpenSheet.CONTENTS -> {
+            ContentsSheet(
+                contents = book.contents,
+                chapter = locator?.let { book.publication.chapterOf(it) },
+                page = page,
+                theme = shownSettings.typography.theme,
+                onJump = onJump,
+                onDismiss = onDismiss,
+            )
+        }
+
+        OpenSheet.DISPLAY -> {
+            if (book.publication.hasPanel) ReaderPanel(shownSettings, settings, onDismiss)
+        }
+
+        null -> {}
+    }
+}
+
+@Composable
+private fun ReaderBottomBar(
+    book: ReaderState.Ready,
+    locator: Locator?,
+    page: ShownPage,
+    onOpen: (OpenSheet) -> Unit,
+) {
+    val publication = book.publication
+    // The files are looked through one by one.
+    val file = remember(publication, locator?.href) { locator?.let { publication.chapterOf(it) } }
+    // Not from the file alone, as one can hold many chapters.
+    val title by produceState<String?>(null, book, file, page.settled) {
+        value = file?.let { page.currentEntry(book.contents, it) }?.let { book.contents[it].title }
+    }
+    val progress = LocalResources.current.progressText(locator?.locations?.totalProgression, title)
+    BottomAppBar {
+        Text(
+            progress,
+            Modifier.weight(1f).padding(horizontal = 16.dp).semantics { contentDescription = progress },
+            overflow = TextOverflow.Ellipsis,
+            maxLines = 1,
+        )
+        TextButton(onClick = { onOpen(OpenSheet.CONTENTS) }) { Text(stringResource(R.string.reader_contents)) }
+        if (publication.hasPanel) {
+            TextButton(onClick = { onOpen(OpenSheet.DISPLAY) }) { Text(stringResource(R.string.reader_display)) }
+        }
+    }
+}
+
+/** A fixed layout is always shown in pages. */
+private val Publication.hasPanel get() = metadata.layout != Layout.FIXED
+
+private fun Publication.chapterOf(locator: Locator) = readingOrder.indexOfFirstWithHref(locator.href)
 
 @Composable
 private fun OpenError(

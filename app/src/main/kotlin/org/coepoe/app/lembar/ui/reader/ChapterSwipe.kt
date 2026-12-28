@@ -90,6 +90,11 @@ internal class ChapterSteps {
         requested = null
     }
 
+    /** By something else than a step, like the table of contents. */
+    fun onJump(chapter: Int?) {
+        requested = chapter
+    }
+
     fun step(
         by: Int,
         chapters: Int,

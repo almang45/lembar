@@ -7,8 +7,10 @@ import androidx.lifecycle.ViewModelStore
 import androidx.room3.Room
 import androidx.sqlite.SQLiteException
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.coepoe.app.lembar.data.BookDao
@@ -221,6 +223,29 @@ class ReaderViewModelTest {
             val reopened = viewModel()
             reopened.opened()
             assertEquals(atTheEnd, reopened.locator.value)
+        }
+
+    @Test
+    fun `jump is stored before the page has loaded`() =
+        runBlocking {
+            writeBook(epub(METADATA, chapters = 3, cover = null))
+            insertBook("$FILES/book.epub")
+            val viewModel = viewModel()
+            viewModel.opened()
+            viewModel.onLocatorChanged(locator("chapter_00001.xhtml"))
+            val jumps = mutableListOf<Locator>()
+            val pages = launch(Dispatchers.Unconfined) { viewModel.jumps.collect { jumps += it } }
+
+            val target = locator("chapter_00003.xhtml", progression = 0.2, totalProgression = 0.7)
+            viewModel.jumpTo(target)
+            assertEquals(target, viewModel.locator.value)
+            viewModel.onPause()
+            awaitSaved(target)
+
+            viewModel.jumpTo(locator("gone.xhtml", totalProgression = 0.0))
+            pages.cancel()
+            assertEquals(target, jumps.first())
+            assertEquals(Url("chapter_00001.xhtml"), jumps.last().href)
         }
 
     @Test

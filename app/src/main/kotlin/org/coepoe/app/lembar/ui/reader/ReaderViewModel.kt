@@ -7,14 +7,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -32,7 +34,6 @@ import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.locate
 import org.readium.r2.shared.publication.services.locateProgression
-import timber.log.Timber
 import javax.inject.Inject
 
 private const val SAVE_DELAY_MS = 2_000L
@@ -45,6 +46,7 @@ sealed interface ReaderState {
 
     class Ready(
         val publication: Publication,
+        val contents: List<TocEntry>,
     ) : ReaderState
 }
 
@@ -84,6 +86,11 @@ class ReaderViewModel
         /** Where the reader is; null at the beginning of a book that was never read. */
         val locator: StateFlow<Locator?> = _locator.asStateFlow()
 
+        private val _jumps = MutableSharedFlow<Locator>(extraBufferCapacity = 1)
+
+        /** Where the pages have to go. Not replayed, as new pages start at [locator], which is there already. */
+        val jumps: SharedFlow<Locator> = _jumps.asSharedFlow()
+
         @Volatile
         private var saved: Locator? = null
 
@@ -103,6 +110,17 @@ class ReaderViewModel
         fun onLocatorChanged(locator: Locator) {
             // A late report from a navigator whose file was replaced must not undo the restored position.
             if (_state.value is ReaderState.Ready) _locator.value = locator
+        }
+
+        /** Goes to a place in the book, or about as far into it when its chapter is gone. */
+        fun jumpTo(target: Locator) {
+            val publication = (_state.value as? ReaderState.Ready)?.publication ?: return
+            viewModelScope.launch {
+                val place = publication.closestTo(target) ?: return@launch
+                // Not only when the page reports it: the reader may close, or rotate, before that has loaded.
+                _locator.value = place
+                _jumps.emit(place)
+            }
         }
 
         /** Opens the book again if its file changed in the meantime, or if it failed before. */
@@ -143,7 +161,7 @@ class ReaderViewModel
                 // Without it the book is only missing under Continue reading.
                 orNull("marking the book as opened") { books.setLastOpenedAt(route.id, System.currentTimeMillis()) }
                 _locator.value = _locator.value?.let { book.publication.closestTo(it) }
-                _state.value = ReaderState.Ready(book.publication)
+                _state.value = ReaderState.Ready(book.publication, book.publication.tocEntries())
                 do {
                     resumes.receive()
                 } while (_state.value is ReaderState.Ready && !book.isReplaced(folders.findStamp(book.uri)))
@@ -183,19 +201,4 @@ class ReaderViewModel
                 saved = locator
             }
         }
-
-        // Any database failure, e.g. a full disk, must not crash the reader.
-        @Suppress("TooGenericExceptionCaught")
-        private suspend fun <T> orNull(
-            action: String,
-            block: suspend () -> T,
-        ): T? =
-            try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.w("%s failed: %s", action, e.javaClass.simpleName)
-                null
-            }
     }

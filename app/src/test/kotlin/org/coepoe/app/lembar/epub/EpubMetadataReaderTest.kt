@@ -282,16 +282,22 @@ internal fun epub(
     version: String = "3.0",
     spineAttributes: String = "",
     body: String = "<p>x</p>",
+    // List items of the table of contents.
+    toc: String? = null,
 ): ByteArray {
     val names = listOf("cover.xhtml") + (1..chapters).map { "chapter_%05d.xhtml".format(it) }
     val items =
         names.joinToString("") { """<item id="$it" href="$it" media-type="application/xhtml+xml" $itemAttributes/>""" }
     val spine =
         names.joinToString("") { """<itemref idref="$it"${if (it == "cover.xhtml") " linear=\"no\"" else ""}/>""" }
+    val nav =
+        """<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>"""
+            .takeIf { toc != null }
+            .orEmpty()
     val opf =
         """<package xmlns="http://www.idpf.org/2007/opf" version="$version" unique-identifier="uid">
         <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">$metadata</metadata>
-        <manifest><item id="img" href="cover.png" media-type="image/png" properties="cover-image"/>$items</manifest>
+        <manifest><item id="img" href="cover.png" media-type="image/png" properties="cover-image"/>$nav$items</manifest>
         <spine $spineAttributes>$spine</spine></package>"""
     val container =
         """<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>
@@ -312,6 +318,11 @@ internal fun epub(
                 }
                 if (coverFirst) cover?.let { put("cover.png", it) }
                 (texts + names.associateWith { page }).forEach { (name, text) -> put(name, text.toByteArray()) }
+                toc?.let {
+                    val list = """<nav epub:type="toc" xmlns:epub="http://www.idpf.org/2007/ops"><ol>$it</ol></nav>"""
+                    val html = """<html xmlns="http://www.w3.org/1999/xhtml"><body>$list</body></html>"""
+                    put("nav.xhtml", html.toByteArray())
+                }
                 if (!coverFirst) cover?.let { put("cover.png", it) }
             }
         }.toByteArray()

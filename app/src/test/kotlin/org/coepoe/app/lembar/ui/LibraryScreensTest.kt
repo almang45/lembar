@@ -1,10 +1,13 @@
 package org.coepoe.app.lembar.ui
 
+import android.graphics.Rect
 import android.os.Looper
+import android.webkit.ValueCallback
 import android.webkit.WebView
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -13,20 +16,24 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.core.view.allViews
 import androidx.room3.Room
@@ -47,6 +54,7 @@ import org.coepoe.app.lembar.data.SourceKind
 import org.coepoe.app.lembar.epub.FolderProvider
 import org.coepoe.app.lembar.epub.METADATA
 import org.coepoe.app.lembar.epub.epub
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -63,11 +71,45 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowWebView
 import timber.log.Timber
 import java.io.File
 import java.time.Duration
 
 private const val TIMEOUT_MS = 10_000L
+
+private const val PAGE_HEIGHT = 1_000
+
+private const val TOC =
+    """<li><a href="chapter_00001.xhtml">One</a></li><li><a href="chapter_00003.xhtml">Three</a></li>"""
+
+/** Readium waits for the layout of a page, and asks for its height; Robolectric has neither. */
+@Implements(WebView::class)
+open class LaidOutWebView : ShadowWebView() {
+    @Implementation
+    fun postVisualStateCallback(
+        requestId: Long,
+        callback: WebView.VisualStateCallback,
+    ) = callback.onComplete(requestId)
+
+    @Implementation
+    fun computeVerticalScrollRange() = PAGE_HEIGHT
+}
+
+/** Whatever it is asked, this place in it has been read. */
+@Implements(WebView::class)
+class SecondAnchorWebView : LaidOutWebView() {
+    @Implementation
+    override fun evaluateJavascript(
+        script: String,
+        callback: ValueCallback<String>?,
+    ) {
+        callback?.onReceiveValue("""["c2"]""")
+    }
+}
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -186,9 +228,9 @@ class LibraryScreensTest {
         }
     }
 
-    private fun addBook() {
+    private fun addBook(toc: String = TOC) {
         val files = folder.root
-        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 4, cover = null))
+        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 4, cover = null, toc = toc))
         Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = files
         withDatabase { db ->
             db.sourceDao().insert(SourceEntity("s1", SourceKind.LOCAL_TREE, "Folder", "content://tree/1"))
@@ -235,6 +277,108 @@ class LibraryScreensTest {
             compose.onRoot().performTouchInput { swipeRight() }
             awaitChapter(1)
         }
+    }
+
+    @OptIn(InternalReadiumApi::class)
+    @Test
+    fun `entry of the contents opens its chapter`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            click("Contents")
+            awaitText("One")
+            click("Three")
+            compose.waitUntil(TIMEOUT_MS) {
+                var current: Int? = null
+                scenario.onActivity { activity ->
+                    val views = activity.window.decorView.allViews
+                    current = views.filterIsInstance<R2ViewPager>().firstOrNull()?.currentItem
+                }
+                current == 2
+            }
+            compose.waitUntilDoesNotExist(hasText("One"), TIMEOUT_MS)
+            // The bars are gone; a tap on a page that has not loaded brings them back.
+            compose.onRoot().performTouchInput { click(center) }
+            awaitText("50% · Three")
+        }
+    }
+
+    private fun ActivityScenario<MainActivity>.loadThirdPage() =
+        onActivity { activity ->
+            val views = activity.window.decorView.allViews
+            val page = views.filterIsInstance<WebView>().first { it.url.orEmpty().endsWith("chapter_00003.xhtml") }
+            page.scrollTo(0, 430)
+            shadowOf(page).setGlobalVisibleRect(Rect(0, 0, 400, 2_000))
+            page.webViewClient.onPageFinished(page, page.url)
+        }
+
+    @Config(shadows = [SecondAnchorWebView::class])
+    @Test
+    fun `chapters in one file are told apart once the page has loaded`() {
+        addBook(
+            """<li><a href="chapter_00003.xhtml#c1">C1</a></li><li><a href="chapter_00003.xhtml#c2">C2</a></li>""",
+        )
+        val json = """{"href":"chapter_00003.xhtml","type":"application/xhtml+xml"}"""
+        withDatabase { it.readingProgressDao().upsert(ReadingProgressEntity("b1", json, percent = 0.5, updatedAt = 1)) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            awaitText("C1")
+            scenario.loadThirdPage()
+            // Readium waits a moment before it reports a place.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            awaitText("50% · C2")
+        }
+    }
+
+    // Otherwise text has no real width.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `long title in the bar is cut to one line and read out in full`() {
+        val title = "Natural Performance ".repeat(50).trim()
+        addBook("""<li><a href="chapter_00001.xhtml">$title</a></li>""")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Alpha")
+            click("Read")
+            compose.waitUntilAtLeastOneExists(hasContentDescription(title, substring = true), TIMEOUT_MS)
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose
+                .onNodeWithContentDescription(title, substring = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(1 to true, layout.lineCount to layout.isLineEllipsized(0))
+        }
+    }
+
+    @Config(shadows = [LaidOutWebView::class])
+    @Test
+    fun `jump that does not move the page stores where the page is`() {
+        addBook()
+        val json = """{"href":"chapter_00003.xhtml","type":"application/xhtml+xml"}"""
+        withDatabase { it.readingProgressDao().upsert(ReadingProgressEntity("b1", json, percent = 0.5, updatedAt = 1)) }
+
+        fun savedProgression() =
+            withDatabase { JSONObject(checkNotNull(it.readingProgressDao().get("b1")).locatorJson) }
+                .optJSONObject("locations")
+                ?.optDouble("progression")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            awaitText("Contents")
+            scenario.loadThirdPage()
+            compose.waitUntil(TIMEOUT_MS) {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+                savedProgression() == 0.43
+            }
+            click("Contents")
+            // Robolectric runs no script, so the page stays where it is.
+            click("Three")
+            compose.waitUntilDoesNotExist(hasText("One"), TIMEOUT_MS)
+            // Longer than the delay of a save.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        }
+        assertEquals(0.43, savedProgression())
     }
 
     @Test

@@ -64,6 +64,8 @@ internal fun ReaderPanel(
 internal fun ReaderSheet(
     theme: ReaderTheme,
     onDismiss: () -> Unit,
+    // Not for a lazy list, which scrolls by itself.
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val lightBars = !theme.isDark
@@ -77,7 +79,7 @@ internal fun ReaderSheet(
             ),
     ) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            modifier = (if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             content = content,
         )
