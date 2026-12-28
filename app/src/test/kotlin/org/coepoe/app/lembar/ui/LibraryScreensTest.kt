@@ -1,6 +1,7 @@
 package org.coepoe.app.lembar.ui
 
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
@@ -79,8 +81,10 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowWebView
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 import timber.log.Timber
 import java.io.File
 import java.time.Duration
@@ -129,11 +133,15 @@ class OneScreenWebView : LaidOutWebView() {
     @RealObject
     private lateinit var view: WebView
 
+    /** The part of the screen that the last turn asked for. */
+    var step = 0.0
+
     @Implementation
     override fun evaluateJavascript(
         script: String,
         callback: ValueCallback<String>?,
     ) {
+        Regex(""" : (-?[\d.]+);""").find(script)?.let { step = it.groupValues[1].toDouble() }
         if ("scrollBy" in script) callback?.onReceiveValue("false")
         val place = Regex("""scrollToPosition\("(.+)"\)""").find(script) ?: return
         view.scrollTo(0, minOf((place.groupValues[1].toDouble() * PAGE_HEIGHT).toInt(), LAST_SCREEN))
@@ -145,6 +153,28 @@ class OneScreenWebView : LaidOutWebView() {
 class ThreePagesWebView : LaidOutWebView() {
     @Implementation
     fun computeHorizontalScrollRange() = CHAPTER_WIDTH
+}
+
+/** Takes the focus like any view; Robolectric leaves that to the browser, which it does not have. */
+@Implements(WebView::class)
+class FocusableWebView : LaidOutWebView() {
+    @RealObject
+    private lateinit var view: WebView
+
+    @Implementation
+    fun requestFocus(
+        direction: Int,
+        previous: Rect?,
+    ): Boolean {
+        view.isFocusableInTouchMode = true
+        return Shadow.directlyOn(
+            view,
+            View::class.java,
+            "requestFocus",
+            ClassParameter.from(Int::class.java, direction),
+            ClassParameter.from(Rect::class.java, previous),
+        )
+    }
 }
 
 @OptIn(ExperimentalTestApi::class)
@@ -543,21 +573,28 @@ class LibraryScreensTest {
         return chapterAfterTurn()
     }
 
-    /** As the script of Readium in the page does, which has a thread of its own. */
     private fun ActivityScenario<MainActivity>.tap(x: Int): Int? {
         loadPages()
+        callFromPage("onTap", """{"defaultPrevented":false,"x":$x,"y":500}""")
+        return chapterAfterTurn()
+    }
+
+    /** As the script of Readium in the page does, which has a thread of its own. */
+    private fun ActivityScenario<MainActivity>.callFromPage(
+        name: String,
+        json: String,
+    ) {
         var script: Any? = null
         onActivity { activity ->
             val views = activity.window.decorView.allViews
             script = shadowOf(views.filterIsInstance<WebView>().first()).getJavascriptInterface("Android")
         }
-        val onTap = checkNotNull(script).javaClass.getMethod("onTap", String::class.java)
-        val tap = thread { onTap.invoke(script, """{"defaultPrevented":false,"x":$x,"y":500}""") }
+        val method = checkNotNull(script).javaClass.getMethod(name, String::class.java)
+        val call = thread { method.invoke(script, json) }
         compose.waitUntil(TIMEOUT_MS) {
             shadowOf(Looper.getMainLooper()).idle()
-            !tap.isAlive
+            !call.isAlive
         }
-        return chapterAfterTurn()
     }
 
     private fun ActivityScenario<MainActivity>.loadPages() {
@@ -632,6 +669,95 @@ class LibraryScreensTest {
         }
     }
 
+    @Config(shadows = [OneScreenWebView::class])
+    @Test
+    fun `a turn is shorter by the part of the page under the bars`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun stepAfterTap(x: Int): Double {
+                val steps = mutableListOf<Double>()
+
+                fun forPages(action: (WebView) -> Unit) =
+                    scenario.onActivity { activity ->
+                        activity.window.decorView.allViews
+                            .filterIsInstance<WebView>()
+                            .forEach(action)
+                    }
+                forPages {
+                    // Robolectric gives a page no height.
+                    it.bottom = 2_000
+                    Shadow.extract<OneScreenWebView>(it).step = 0.0
+                }
+                scenario.tap(x)
+                forPages { steps += Shadow.extract<OneScreenWebView>(it).step }
+                return steps.single { it != 0.0 }
+            }
+            click("Alpha")
+            click("Read")
+            awaitIcon("Display")
+            // The bottom bar is 80 high and the top one 64.
+            assertEquals(0.9 - 80 / 2_000.0, stepAfterTap(390), 0.001)
+            compose.waitUntilDoesNotExist(hasContentDescription("Display"), TIMEOUT_MS)
+            assertEquals("no bars", 0.9, stepAfterTap(390), 0.001)
+            scenario.tap(200)
+            awaitIcon("Display")
+            assertEquals(-0.9 + 64 / 2_000.0, stepAfterTap(10), 0.001)
+        }
+    }
+
+    @Config(shadows = [FocusableWebView::class])
+    @Test
+    fun `tab and escape lead from the page to the bars, which keep the focus`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun pageHasFocus(): Boolean {
+                var focused = false
+                scenario.onActivity { activity ->
+                    val views = activity.window.decorView.allViews
+                    focused = views.filterIsInstance<WebView>().any { it.hasFocus() }
+                }
+                return focused
+            }
+
+            fun pressInPage(code: String) {
+                scenario.callFromPage("onKey", """{"type":"down","code":"$code"}""")
+                scenario.chapterAfterTurn()
+            }
+            click("Alpha")
+            click("Read")
+            awaitIcon("Display")
+            for (code in listOf("Tab", "Escape")) {
+                scenario.tap(200)
+                compose.waitUntilDoesNotExist(hasContentDescription("Display"), TIMEOUT_MS)
+                scenario.onActivity { activity ->
+                    val pages = activity.window.decorView.allViews.filterIsInstance<WebView>()
+                    // Android gives no focus to a view without a size.
+                    pages.forEach { it.right = 400 }
+                    pages.forEach { it.bottom = 2_000 }
+                    pages.first().requestFocus()
+                }
+                assertEquals(true, pageHasFocus())
+                pressInPage(code)
+                awaitIcon("Display")
+                compose.onNodeWithContentDescription("Back").assertIsFocused()
+                // As Enter does; a touch would take the focus away. The next page then comes to rest.
+                compose.onNodeWithContentDescription("Next chapter").performSemanticsAction(SemanticsActions.OnClick)
+                scenario.chapterAfterTurn()
+                scenario.loadPages()
+                scenario.chapterAfterTurn()
+                assertEquals("$code, then the next chapter", false, pageHasFocus())
+                compose.onNodeWithContentDescription("Back").assertIsFocused()
+            }
+
+            pressInPage("MediaTrackNext")
+            val audio = shadowOf(RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java))
+            assertEquals(
+                listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_NEXT),
+                audio.dispatchedMediaKeyEvents.map { it.keyCode },
+            )
+        }
+    }
+
     /** The stored chapter and how far into it, after the delay of a save. */
     private fun savedPlace(): Pair<String, Double> {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
@@ -672,6 +798,7 @@ class LibraryScreensTest {
         }
     }
 
+    @OptIn(InternalReadiumApi::class)
     @Config(shadows = [ThreePagesWebView::class])
     @Test
     fun `back in pages waits for the chapter before and opens its last page`() {
@@ -703,6 +830,20 @@ class LibraryScreensTest {
             compose.runOnUiThread { page(1).visibility = View.VISIBLE }
             assertEquals(0, scenario.chapterAfterTurn())
             assertEquals(800, page(1).scrollX)
+
+            // The reader goes on while the turn back waits.
+            scenario.tap(200)
+            clickIcon("Next chapter")
+            assertEquals(1, scenario.chapterAfterTurn())
+            scenario.loadPages()
+            compose.runOnUiThread { page(1).visibility = View.INVISIBLE }
+            assertEquals("still loading", 1, scenario.tap(10))
+            scenario.onActivity { activity ->
+                val views = activity.window.decorView.allViews
+                views.filterIsInstance<R2ViewPager>().first().currentItem = 2
+            }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+            assertEquals("not back from the new place", 2, scenario.chapterAfterTurn())
         }
     }
 

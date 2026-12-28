@@ -1,15 +1,19 @@
 package org.coepoe.app.lembar.ui.reader
 
+import android.content.Context
+import android.media.AudioManager
 import android.view.View
 import android.webkit.WebView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
+import androidx.core.content.getSystemService
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.allViews
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
+import androidx.viewpager.widget.ViewPager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -27,6 +31,9 @@ import android.view.KeyEvent as AndroidKeyEvent
 
 /** Less than all of it, so that a line cut off at the bottom is shown whole on the next screen. */
 private const val SCREEN_PART = 0.9
+
+/** Under bars that cover nearly all of a small window; without a move, the chapter would be taken for read. */
+private const val MIN_SCREEN_PART = 0.1
 
 private const val TAP_ZONES = 3
 
@@ -50,6 +57,18 @@ private val VOLUME_KEYS =
         Key.MediaTrackNext to 1,
     )
 
+/** Out of the page, whose script keeps them from Android. */
+private val LEAVE_KEYS = setOf(Key.Tab, Key.Escape)
+
+/** For the player, from which the script of the page keeps them. */
+private val PLAYER_KEYS =
+    mapOf(
+        Key.MediaTrackPrevious to AndroidKeyEvent.KEYCODE_MEDIA_PREVIOUS,
+        Key.MediaTrackNext to AndroidKeyEvent.KEYCODE_MEDIA_NEXT,
+        Key.MediaPlayPause to AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+        Key.MediaStop to AndroidKeyEvent.KEYCODE_MEDIA_STOP,
+    )
+
 private val ANDROID_KEYS =
     mapOf(
         AndroidKeyEvent.KEYCODE_DPAD_UP to Key.ArrowUp,
@@ -65,14 +84,20 @@ private val ANDROID_KEYS =
         AndroidKeyEvent.KEYCODE_MEDIA_NEXT to Key.MediaTrackNext,
     )
 
-/** Whether the page moved; it does not at its end. Vertical text runs from right to left. */
-internal fun scrollScreen(by: Int) =
+/**
+ * Whether the page moved; it does not at its end. Vertical text runs from right to left. The lines in the [covered]
+ * part of the screen have not been read; those of vertical text run into it, so that a shorter step would not help.
+ */
+internal fun scrollScreen(
+    by: Int,
+    covered: Double,
+) =
     """(function () {
   const page = document.scrollingElement;
   const vertical = getComputedStyle(document.documentElement).writingMode !== 'horizontal-tb';
   const left = page.scrollLeft;
   const top = page.scrollTop;
-  const part = ${by * SCREEN_PART};
+  const part = vertical ? ${by * SCREEN_PART} : ${by * (SCREEN_PART - covered).coerceAtLeast(MIN_SCREEN_PART)};
   page.scrollBy({
     left: vertical ? -part * window.innerWidth : 0,
     top: vertical ? 0 : part * window.innerHeight,
@@ -125,10 +150,17 @@ internal class PageTurner(
         return true
     }
 
-    /** From the page, when it has the focus. */
-    override fun onKey(event: KeyEvent): Boolean =
-        event.type == KeyEvent.Type.Down && (event.modifiers - InputModifier.Shift).isEmpty() &&
-            onKey(event.key, shift = InputModifier.Shift in event.modifiers)
+    /** From the page, when it has the focus, on a thread of the web view. */
+    override fun onKey(event: KeyEvent): Boolean {
+        val plain = event.type == KeyEvent.Type.Down && (event.modifiers - InputModifier.Shift).isEmpty()
+        val navigator = page.navigator?.takeIf { plain } ?: return false
+        navigator.lifecycleScope.launch {
+            if (onKey(event.key, shift = InputModifier.Shift in event.modifiers)) return@launch
+            if (event.key in LEAVE_KEYS) page.barsAsked = true
+            PLAYER_KEYS[event.key]?.let { navigator.context?.sendToPlayer(it) }
+        }
+        return true
+    }
 
     /** From elsewhere, and the volume keys always. Only the down: Android sends the up to who took the down. */
     fun onKey(event: AndroidKeyEvent): Boolean {
@@ -152,9 +184,17 @@ internal class PageTurner(
     private fun turn(by: Int) {
         // At the end of a chapter a second turn before the first is done would skip the next one.
         if (turning?.isActive == true) return
+        // Before the bars go.
+        val covered = page.covered(by)
         onTurn()
-        turning = page.navigator?.run { lifecycleScope.launch { turn(publication, page.steps, by) } }
+        turning = page.navigator?.run { lifecycleScope.launch { turn(publication, page.steps, by, covered) } }
     }
+}
+
+private fun Context.sendToPlayer(keyCode: Int) {
+    val audio = getSystemService<AudioManager>() ?: return
+    audio.dispatchMediaKeyEvent(AndroidKeyEvent(AndroidKeyEvent.ACTION_DOWN, keyCode))
+    audio.dispatchMediaKeyEvent(AndroidKeyEvent(AndroidKeyEvent.ACTION_UP, keyCode))
 }
 
 /**
@@ -189,23 +229,34 @@ private suspend fun EpubNavigatorFragment.turn(
     publication: Publication,
     steps: ChapterSteps,
     by: Int,
+    covered: Double,
 ) {
     // Readium would skip a chapter that is still loading.
     if (shownPages().none()) return
     if (overflow.value.scroll) {
-        val moved = withTimeoutOrNull(PAGE_TIMEOUT_MS) { evaluate(scrollScreen(by)) }
+        val moved = withTimeoutOrNull(PAGE_TIMEOUT_MS) { evaluate(scrollScreen(by, covered)) }
         if (moved == "false") openChapter(publication, steps, by, atEnd = by < 0)
     } else if (by > 0) {
         goForward()
     } else {
         val reflowable = publication.metadata.layout != Layout.FIXED
-        if (reflowable && !canPan(inReadingOrder(by))) awaitNeighbours()
-        goBackward()
+        val waits = reflowable && !canPan(inReadingOrder(by))
+        if (!waits || awaitNeighbours()) goBackward()
     }
 }
 
-/** Readium finds the last page of the chapter before only once that has loaded, and hides it until then. */
-private suspend fun EpubNavigatorFragment.awaitNeighbours() =
+/**
+ * Readium finds the last page of the chapter before only once that has loaded, and hides it until then. False when the
+ * reader has gone elsewhere in the meantime.
+ */
+private suspend fun EpubNavigatorFragment.awaitNeighbours(): Boolean {
+    val pager = view?.allViews.orEmpty().firstNotNullOfOrNull { it as? ViewPager }
+    val pages = shownPages().toList()
+
+    fun place() = pager?.currentItem to pages.map { it.scrollX }
+    val before = place()
     withTimeoutOrNull(NEIGHBOUR_TIMEOUT_MS) {
-        while (view?.allViews.orEmpty().any { it is WebView && !it.isVisible }) delay(FRAME_MS)
+        while (place() == before && view?.allViews.orEmpty().any { it is WebView && !it.isVisible }) delay(FRAME_MS)
     }
+    return place() == before
+}

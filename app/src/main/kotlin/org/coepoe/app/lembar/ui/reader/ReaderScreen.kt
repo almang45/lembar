@@ -34,7 +34,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -97,6 +102,7 @@ private fun ReaderContent(
     val highlight by search.shown.collectAsStateWithLifecycle()
     // Without pages there is nothing to tap that would bring the chrome back.
     val chromeVisible = chromeWanted || ready == null
+    page.barsShown = chromeVisible
 
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
@@ -104,6 +110,7 @@ private fun ReaderContent(
     }
     if (!chromeVisible) HideSystemBars()
     LaunchedEffect(page.navigator, highlight) { page.highlight(highlight) }
+    LaunchedEffect(page.barsAsked) { if (page.barsAsked) chromeWanted = true }
 
     Surface(Modifier.fillMaxSize().keepScreenOn()) {
         Box {
@@ -205,18 +212,36 @@ private fun BoxScope.ReaderBars(
     page: ShownPage,
     onOpen: (OpenSheet) -> Unit,
 ) {
-    AnimatedVisibility(visible, Modifier.align(Alignment.TopCenter)) {
-        LembarTopBar(title, onBack) {
-            if (book?.publication?.isSearchable == true) {
-                IconButton(onClick = { onOpen(OpenSheet.SEARCH) }) {
-                    Icon(painterResource(R.drawable.ic_search), stringResource(R.string.reader_search))
+    // The first button in the order of Tab, which would not come to one before it.
+    val back = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
+    Box(Modifier.matchParentSize().onFocusChanged { page.barFocused = it.hasFocus }) {
+        AnimatedVisibility(
+            visible,
+            Modifier.align(Alignment.TopCenter).onSizeChanged { page.topBar = it.height },
+        ) {
+            LembarTopBar(title, onBack, back) {
+                if (book?.publication?.isSearchable == true) {
+                    IconButton(onClick = { onOpen(OpenSheet.SEARCH) }) {
+                        Icon(painterResource(R.drawable.ic_search), stringResource(R.string.reader_search))
+                    }
                 }
+                if (book != null) locator?.let { BookmarkButton(bookmarks, it, page) }
             }
-            if (book != null) locator?.let { BookmarkButton(bookmarks, it, page) }
+            LaunchedEffect(page.barsAsked) {
+                if (!page.barsAsked) return@LaunchedEffect
+                // Buttons take no focus in touch mode, which Escape does not end.
+                inputMode.requestInputMode(InputMode.Keyboard)
+                back.requestFocus()
+                page.barsAsked = false
+            }
         }
-    }
-    AnimatedVisibility(visible && book != null, Modifier.align(Alignment.BottomCenter)) {
-        book?.let { ReaderBottomBar(it, locator, page, onOpen) }
+        AnimatedVisibility(
+            visible && book != null,
+            Modifier.align(Alignment.BottomCenter).onSizeChanged { page.bottomBar = it.height },
+        ) {
+            book?.let { ReaderBottomBar(it, locator, page, onOpen) }
+        }
     }
 }
 

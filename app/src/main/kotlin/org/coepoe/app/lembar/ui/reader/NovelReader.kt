@@ -144,7 +144,7 @@ fun NovelReader(
             }
         }
         FollowJumps(jumps, page, publication, steps)
-        LaunchedEffect(page.settled) { page.navigator?.focusPage() }
+        LaunchedEffect(page.settled) { if (!page.barsShown || !page.barFocused) page.navigator?.focusPage() }
         UnusedKeys(turner)
     }
 }
