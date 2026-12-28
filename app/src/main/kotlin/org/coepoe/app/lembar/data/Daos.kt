@@ -117,10 +117,14 @@ interface BookDao {
         tocCount: Int,
     )
 
-    /** Without [finished], the book goes back to what it was: being read once it has been opened. */
+    /**
+     * A finished book has no new chapters until it gets more. Without [finished], it goes back to what it was: being
+     * read once it has been opened.
+     */
     @Query(
         "UPDATE book SET status = CASE WHEN :finished THEN 'FINISHED' " +
-            "WHEN lastOpenedAt IS NULL THEN 'UNREAD' ELSE 'READING' END WHERE id = :id",
+            "WHEN lastOpenedAt IS NULL THEN 'UNREAD' ELSE 'READING' END, " +
+            "tocCountOpened = CASE WHEN :finished THEN tocCount ELSE tocCountOpened END WHERE id = :id",
     )
     suspend fun setFinished(
         id: String,
