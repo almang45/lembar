@@ -7,6 +7,7 @@ import android.webkit.WebView
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -15,20 +16,24 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.core.view.allViews
 import androidx.room3.Room
@@ -66,6 +71,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowWebView
@@ -294,7 +300,7 @@ class LibraryScreensTest {
             compose.waitUntilDoesNotExist(hasText("One"), TIMEOUT_MS)
             // The bars are gone; a tap on a page that has not loaded brings them back.
             compose.onRoot().performTouchInput { click(center) }
-            awaitText("50% · Chapter 2 of 2")
+            awaitText("50% · Three")
         }
     }
 
@@ -318,11 +324,30 @@ class LibraryScreensTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")
             click("Read")
-            awaitText("Chapter 1 of 2")
+            awaitText("C1")
             scenario.loadThirdPage()
             // Readium waits a moment before it reports a place.
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
-            awaitText("50% · Chapter 2 of 2")
+            awaitText("50% · C2")
+        }
+    }
+
+    // Otherwise text has no real width.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun `long title in the bar is cut to one line and read out in full`() {
+        val title = "Natural Performance ".repeat(50).trim()
+        addBook("""<li><a href="chapter_00001.xhtml">$title</a></li>""")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Alpha")
+            click("Read")
+            compose.waitUntilAtLeastOneExists(hasContentDescription(title, substring = true), TIMEOUT_MS)
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose
+                .onNodeWithContentDescription(title, substring = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(1 to true, layout.lineCount to layout.isLineEllipsized(0))
         }
     }
 

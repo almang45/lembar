@@ -87,41 +87,26 @@ class TocEntryTest {
     }
 
     /** What the bar shows after the percent in each file of the reading order. */
-    private fun numbers(contents: List<TocEntry>): List<Pair<Int, Int>?> {
-        val chapters = contents.chapterIndices()
-        return (0..3).map { file ->
-            contents.currentIndex(file, emptySet())?.let { entry -> chapters.count { it < entry } + 1 to chapters.size }
-        }
+    private fun titles(vararg toc: Link): List<String?> {
+        val contents = contents(*toc)
+        return (0..3).map { file -> contents.currentIndex(file, emptySet())?.let { contents[it].title } }
     }
 
     @Test
-    fun `chapters are counted in the contents and not in the files`() {
-        val afterFrontMatter = contents(link("c.xhtml", "Chapter 1"), link("d.xhtml", "Chapter 2"))
-        assertEquals(listOf(null, null, 1 to 2, 2 to 2), numbers(afterFrontMatter))
-
-        val volumes =
-            contents(
-                link("a.xhtml", "Volume 1", link("b.xhtml", "Chapter 1"), link("gone.xhtml", "Gone")),
+    fun `title is that of the deepest entry being read, and none before the first`() {
+        assertEquals(
+            listOf(null, null, "Chapter 1", "Chapter 2"),
+            titles(link("c.xhtml", "Chapter 1"), link("d.xhtml", "Chapter 2")),
+        )
+        assertEquals(
+            listOf("Chapter 1", "Chapter 1", "Chapter 2", "Chapter 3"),
+            titles(
+                link("a.xhtml", "Volume 1", link("a.xhtml", "Chapter 1")),
                 link("#", "Volume 2", link("c.xhtml", "Chapter 2"), link("d.xhtml", "Chapter 3")),
-            )
-        assertEquals(listOf(1 to 3, 1 to 3, 2 to 3, 3 to 3), numbers(volumes))
-
-        val beforeVolume =
-            contents(
-                link("a.xhtml", "Prologue"),
-                link("#", "Volume 1", link("c.xhtml", "Chapter 1"), link("d.xhtml", "Chapter 2")),
-            )
-        assertEquals(listOf(1 to 3, 1 to 3, 2 to 3, 3 to 3), numbers(beforeVolume))
-
-        assertEquals(List(4) { null }, numbers(contents()))
-        assertEquals(List(4) { null }, numbers(contents(link("gone.xhtml", "Gone"))))
-    }
-
-    @Test
-    fun `chapters in one file are counted by the anchors the reader has passed`() {
-        val contents = contents(link("b.xhtml#c1", "Chapter 1"), link("b.xhtml#c2", "Chapter 2"))
-        assertEquals(listOf(0, 1), contents.chapterIndices())
-        assertEquals(1, contents.currentIndex(1, setOf("c1", "c2")))
+            ),
+        )
+        assertEquals(List(4) { null }, titles())
+        assertEquals(List(4) { null }, titles(link("gone.xhtml", "Gone")))
     }
 
     @Test
@@ -133,9 +118,9 @@ class TocEntryTest {
     @Test
     fun `progress shows what is known`() {
         val resources = RuntimeEnvironment.getApplication().resources
-        assertEquals("43% · Chapter 12 of 340", resources.progressText(0.426, chapter = 11, chapters = 340))
-        assertEquals("Chapter 1 of 3", resources.progressText(null, chapter = 0, chapters = 3))
-        assertEquals("0%", resources.progressText(0.0, chapter = null, chapters = 3))
-        assertEquals("", resources.progressText(null, chapter = null, chapters = 3))
+        assertEquals("43% · Chapter 12: Rain", resources.progressText(0.426, "Chapter 12: Rain"))
+        assertEquals("Chapter 1", resources.progressText(null, "Chapter 1"))
+        assertEquals("0%", resources.progressText(0.0, title = null))
+        assertEquals("", resources.progressText(null, title = null))
     }
 }
