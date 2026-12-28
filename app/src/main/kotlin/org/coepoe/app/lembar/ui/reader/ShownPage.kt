@@ -16,6 +16,7 @@ import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
 
 private const val HIGHLIGHT = "search"
 
@@ -30,6 +31,20 @@ class ShownPage {
 
     /** Grows each time the page has come to rest. */
     internal var settled by mutableIntStateOf(0)
+
+    internal val steps = ChapterSteps()
+
+    /** Since the last layout: the locator also changes when a chapter has loaded, which turns no page. */
+    internal var touched = false
+
+    /** For a button: also with text selected, and the bars stay. */
+    internal fun stepChapter(
+        publication: Publication,
+        by: Int,
+    ) {
+        touched = false
+        navigator?.stepChapter(publication, steps, by)
+    }
 
     /** The index of the entry being read in [chapter], as far as the page tells. */
     internal suspend fun currentEntry(

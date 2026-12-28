@@ -6,10 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -32,10 +30,6 @@ import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.epub.css.Color
 import org.readium.r2.navigator.epub.css.RsProperties
-import org.readium.r2.navigator.input.InputListener
-import org.readium.r2.navigator.input.KeyEvent
-import org.readium.r2.navigator.input.TapEvent
-import org.readium.r2.navigator.util.DirectionalNavigationAdapter
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Layout
 import org.readium.r2.shared.publication.Locator
@@ -75,10 +69,11 @@ private val READIUM_CSS_RS =
 
 /**
  * The pages of [publication], and the only place that knows Readium's navigator. With [scroll] a chapter scrolls, and
- * a swipe to the side opens the start of the next or previous one; without, Readium turns pages on a swipe or a tap
- * near the edge, and [onPageTurned] follows. With [volumeKeys] those keys turn pages in both modes. A change of
- * [scroll] or [typography] keeps the place. [initialLocator] is asked only when the navigator is created; null is the
- * beginning. After that, [jumps] are followed. A new [publication] needs a new [page].
+ * a swipe to the side opens the start of the next or previous one; without, Readium turns pages on a swipe. With
+ * [tapZones] a tap on the left or right third turns pages in both modes, and so do the keys of a keyboard, and with
+ * [volumeKeys] those for volume and media. [onPageTurned] follows. A change of [scroll] or [typography] keeps the
+ * place. [initialLocator] is asked only when the navigator is created; null is the beginning. After that, [jumps] are
+ * followed. A new [publication] needs a new [page].
  */
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
@@ -86,6 +81,7 @@ fun NovelReader(
     publication: Publication,
     scroll: Boolean,
     typography: ReaderTypography,
+    tapZones: Boolean,
     volumeKeys: Boolean,
     page: ShownPage,
     initialLocator: () -> Locator?,
@@ -105,7 +101,10 @@ fun NovelReader(
     val currentOnAccessLost by rememberUpdatedState(onAccessLost)
 
     key(publication) {
-        val steps = remember { ChapterSteps() }
+        val steps = page.steps
+        val turner = remember { PageTurner(page, publication, { currentOnPageTurned() }, { currentOnCenterTap() }) }
+        turner.tapZones = tapZones
+        turner.volumeKeys = volumeKeys
         val layout = remember { PageLayout(preferences, steps) }
         val selectionMenu = selectionMenu({ page.navigator }, onDefine)
         // Effects run in composition order: the factory is there before AndroidFragment needs it.
@@ -114,9 +113,7 @@ fun NovelReader(
             val listener = NavigatorListener(page, { currentOnAccessLost() }, { currentOnLocatorChanged(it) })
             navigatorFactory(publication, preferences, initialLocator(), selectionMenu, listener)
         }
-        // Since the last layout: the locator also changes when a chapter has loaded, which turns no page.
-        var touched by remember { mutableStateOf(false) }
-        val touch = Modifier.onTouch { if (page.navigator?.shownPages()?.any() == true) touched = true }
+        val touch = Modifier.onTouch { if (page.navigator?.shownPages()?.any() == true) page.touched = true }
         val swipe =
             Modifier.chapterSwipe(
                 canPan = { page.navigator?.canPan(it) == true },
@@ -127,21 +124,12 @@ fun NovelReader(
             // Not saveable: a new navigator starts at initialLocator, not at a second copy of the position.
             fragmentState = remember { FragmentState() },
         ) { navigator ->
-            navigator.addInputListener(
-                FirstListener(
-                    isLoaded = { navigator.shownPages().any() },
-                    onTapUnloaded = { currentOnCenterTap() },
-                    onKeyPressed = { touched = true },
-                ),
-            )
-            // Before the centre tap, as it consumes the taps on the edges of pages; it ignores them while scrolling.
-            navigator.addInputListener(DirectionalNavigationAdapter(navigator))
-            navigator.addInputListener(CenterTapListener { currentOnCenterTap() })
+            navigator.addInputListener(turner)
             navigator.lifecycleScope.launch {
                 navigator.currentLocator.collect {
                     steps.onReported(publication.readingOrder.indexOfFirstWithHref(it.href))
                     currentOnLocatorChanged(it)
-                    if (touched && !navigator.overflow.value.scroll) currentOnPageTurned()
+                    if (page.touched && !navigator.overflow.value.scroll) currentOnPageTurned()
                 }
             }
             page.navigator = navigator
@@ -151,12 +139,13 @@ fun NovelReader(
             // One after the other: a change that is cut off would lose the place.
             snapshotFlow { preferences }.collect {
                 if (it == layout.applied) return@collect
-                touched = false
+                page.touched = false
                 layout.change(navigator, it)
             }
         }
         FollowJumps(jumps, page, publication, steps)
-        if (volumeKeys) VolumeKeys(page, publication, steps, onPageTurned)
+        LaunchedEffect(page.settled) { page.navigator?.focusPage() }
+        UnusedKeys(turner)
     }
 }
 
@@ -235,37 +224,6 @@ private fun Modifier.onTouch(action: () -> Unit) =
         }
     }
 
-/** Goes before the listener that turns pages. */
-@OptIn(ExperimentalReadiumApi::class)
-private class FirstListener(
-    private val isLoaded: () -> Boolean,
-    private val onTapUnloaded: () -> Unit,
-    private val onKeyPressed: () -> Unit,
-) : InputListener {
-    /** On an edge of a page that has not loaded, Readium would skip the whole chapter. */
-    override fun onTap(event: TapEvent): Boolean {
-        if (isLoaded()) return false
-        onTapUnloaded()
-        return true
-    }
-
-    override fun onKey(event: KeyEvent): Boolean {
-        onKeyPressed()
-        return false
-    }
-}
-
-/** Goes last, and gets the taps that turned no page. */
-@OptIn(ExperimentalReadiumApi::class)
-private class CenterTapListener(
-    private val onCenterTap: () -> Unit,
-) : InputListener {
-    override fun onTap(event: TapEvent): Boolean {
-        onCenterTap()
-        return true
-    }
-}
-
 @OptIn(ExperimentalReadiumApi::class)
 private fun EpubNavigatorFragment.canPan(direction: Int) = shownPages().any { it.canScrollHorizontally(direction) }
 
@@ -330,8 +288,7 @@ internal suspend fun EpubNavigatorFragment.openChapter(
     // The finger is on the selection, not on the page. Readium answers only after the page has loaded, if ever.
     val selection = lifecycleScope.async { currentSelection() }
     if (withTimeoutOrNull(PAGE_TIMEOUT_MS) { selection.await() } != null) return
-    val chapters = publication.readingOrder
-    steps.step(by, chapters.size)?.let { go(chapters[it]) }
+    stepChapter(publication, steps, by)
 }
 
 @OptIn(ExperimentalReadiumApi::class)

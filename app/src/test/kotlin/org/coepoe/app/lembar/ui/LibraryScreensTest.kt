@@ -82,6 +82,7 @@ import org.robolectric.shadows.ShadowWebView
 import timber.log.Timber
 import java.io.File
 import java.time.Duration
+import kotlin.concurrent.thread
 
 private const val TIMEOUT_MS = 10_000L
 
@@ -163,6 +164,13 @@ class LibraryScreensTest {
     private fun click(text: String) {
         awaitText(text)
         compose.onNodeWithText(text).performClick()
+    }
+
+    private fun awaitIcon(name: String) = compose.waitUntilAtLeastOneExists(hasContentDescription(name), TIMEOUT_MS)
+
+    private fun clickIcon(name: String) {
+        awaitIcon(name)
+        compose.onNodeWithContentDescription(name).performClick()
     }
 
     @Test
@@ -302,7 +310,7 @@ class LibraryScreensTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")
             click("Read")
-            click("Contents")
+            clickIcon("Contents")
             awaitText("One")
             click("Three")
             compose.waitUntil(TIMEOUT_MS) {
@@ -320,12 +328,12 @@ class LibraryScreensTest {
 
             compose.onNodeWithContentDescription("Add bookmark").performClick()
             compose.waitUntilAtLeastOneExists(hasContentDescription("Remove bookmark"), TIMEOUT_MS)
-            click("Contents")
+            clickIcon("Contents")
             click("One")
             compose.waitUntilDoesNotExist(hasText("Three"), TIMEOUT_MS)
             compose.onRoot().performTouchInput { click(center) }
             awaitText("0% · One")
-            click("Contents")
+            clickIcon("Contents")
             click("Bookmarks")
             click("50%")
             compose.waitUntilDoesNotExist(hasText("Bookmarks"), TIMEOUT_MS)
@@ -406,13 +414,13 @@ class LibraryScreensTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")
             click("Read")
-            awaitText("Contents")
+            awaitIcon("Contents")
             scenario.loadThirdPage()
             compose.waitUntil(TIMEOUT_MS) {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
                 savedProgression() == 0.43
             }
-            click("Contents")
+            clickIcon("Contents")
             // Robolectric runs no script, so the page stays where it is.
             click("Three")
             compose.waitUntilDoesNotExist(hasText("One"), TIMEOUT_MS)
@@ -478,7 +486,7 @@ class LibraryScreensTest {
             click("Alpha")
             click("Read")
             scenario.awaitReader(scroll = true, chapter = 2)
-            click("Display")
+            clickIcon("Display")
             click("Pages")
             scenario.awaitReader(scroll = false, chapter = 2)
             click("Scroll")
@@ -495,17 +503,45 @@ class LibraryScreensTest {
             // The page has not loaded: Readium must not skip it for a tap on the edge, which a swipe is to it as well,
             // nor must the swipe between scrolling chapters.
             compose.onRoot().performTouchInput { click(centerRight - Offset(20f, 0f)) }
-            compose.waitUntilDoesNotExist(hasText("Display"), TIMEOUT_MS)
+            compose.waitUntilDoesNotExist(hasContentDescription("Display"), TIMEOUT_MS)
             compose.onRoot().performTouchInput { swipeRight() }
-            awaitText("Display")
+            awaitIcon("Display")
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
             scenario.awaitReader(scroll = false, chapter = 2)
         }
     }
 
     /** To the window in front, as Android does. Returns the chapter on the screen after the turn. */
-    @OptIn(InternalReadiumApi::class)
     private fun ActivityScenario<MainActivity>.press(keyCode: Int): Int? {
+        loadPages()
+        onActivity { activity ->
+            val dialog = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }
+            // Through the whole input pipeline, which a call of dispatchKeyEvent leaves out.
+            val window = BaseInputConnection((dialog?.window ?: activity.window).decorView, false)
+            window.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            window.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        }
+        return chapterAfterTurn()
+    }
+
+    /** As the script of Readium in the page does, which has a thread of its own. */
+    private fun ActivityScenario<MainActivity>.tap(x: Int): Int? {
+        loadPages()
+        var script: Any? = null
+        onActivity { activity ->
+            val views = activity.window.decorView.allViews
+            script = shadowOf(views.filterIsInstance<WebView>().first()).getJavascriptInterface("Android")
+        }
+        val onTap = checkNotNull(script).javaClass.getMethod("onTap", String::class.java)
+        val tap = thread { onTap.invoke(script, """{"defaultPrevented":false,"x":$x,"y":500}""") }
+        compose.waitUntil(TIMEOUT_MS) {
+            shadowOf(Looper.getMainLooper()).idle()
+            !tap.isAlive
+        }
+        return chapterAfterTurn()
+    }
+
+    private fun ActivityScenario<MainActivity>.loadPages() {
         // Readium hides a page until it has loaded, and Robolectric loads none.
         onActivity { activity ->
             val pages =
@@ -518,14 +554,11 @@ class LibraryScreensTest {
             }
         }
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+    }
+
+    @OptIn(InternalReadiumApi::class)
+    private fun ActivityScenario<MainActivity>.chapterAfterTurn(): Int? {
         var chapter: Int? = null
-        onActivity { activity ->
-            val dialog = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }
-            // Through the whole input pipeline, which a call of dispatchKeyEvent leaves out.
-            val window = BaseInputConnection((dialog?.window ?: activity.window).decorView, false)
-            window.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-            window.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-        }
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         compose.waitForIdle()
         onActivity { activity ->
@@ -542,19 +575,57 @@ class LibraryScreensTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")
             click("Read")
-            awaitText("Display")
+            awaitIcon("Display")
             assertEquals("off", 0, scenario.press(KeyEvent.KEYCODE_VOLUME_DOWN))
-            click("Display")
-            click("Turn pages with the volume keys")
+            clickIcon("Display")
+            click("Turn pages with the volume and media keys")
             assertEquals("sheet", 0, scenario.press(KeyEvent.KEYCODE_VOLUME_DOWN))
             compose.runOnUiThread { ShadowDialog.getLatestDialog().onBackPressed() }
             compose.waitUntilDoesNotExist(hasText("Font size"), TIMEOUT_MS)
 
             assertEquals(1, scenario.press(KeyEvent.KEYCODE_VOLUME_DOWN))
-            compose.waitUntilDoesNotExist(hasText("Display"), TIMEOUT_MS)
+            compose.waitUntilDoesNotExist(hasContentDescription("Display"), TIMEOUT_MS)
             assertEquals(2, scenario.press(KeyEvent.KEYCODE_VOLUME_DOWN))
             assertEquals(1, scenario.press(KeyEvent.KEYCODE_VOLUME_UP))
             assertEquals("other key", 1, scenario.press(KeyEvent.KEYCODE_VOLUME_MUTE))
+            assertEquals("page turner", 2, scenario.press(KeyEvent.KEYCODE_PAGE_DOWN))
+        }
+    }
+
+    @Config(shadows = [OneScreenWebView::class])
+    @Test
+    fun `taps on the sides turn pages until that is turned off`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            awaitIcon("Display")
+            assertEquals(1, scenario.tap(390))
+            compose.waitUntilDoesNotExist(hasContentDescription("Display"), TIMEOUT_MS)
+            assertEquals(0, scenario.tap(10))
+            assertEquals("middle", 0, scenario.tap(200))
+            clickIcon("Display")
+            click("Tap the left or right side to turn pages")
+            compose.runOnUiThread { ShadowDialog.getLatestDialog().onBackPressed() }
+            compose.waitUntilDoesNotExist(hasText("Font size"), TIMEOUT_MS)
+            assertEquals("off", 0, scenario.tap(390))
+            compose.waitUntilDoesNotExist(hasContentDescription("Display"), TIMEOUT_MS)
+        }
+    }
+
+    @Test
+    fun `buttons pass the chapters and stop at the first and last one`() {
+        addBook()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            awaitIcon("Next chapter")
+            compose.onNodeWithContentDescription("Previous chapter").assertIsNotEnabled()
+            repeat(3) { clickIcon("Next chapter") }
+            assertEquals(3, scenario.chapterAfterTurn())
+            compose.onNodeWithContentDescription("Next chapter").assertIsNotEnabled()
+            clickIcon("Previous chapter")
+            assertEquals(2, scenario.chapterAfterTurn())
         }
     }
 
@@ -565,9 +636,9 @@ class LibraryScreensTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")
             click("Read")
-            click("Display")
+            clickIcon("Display")
             click("Pages")
-            click("Turn pages with the volume keys")
+            click("Turn pages with the volume and media keys")
             compose.runOnUiThread { ShadowDialog.getLatestDialog().onBackPressed() }
             compose.waitUntilDoesNotExist(hasText("Font size"), TIMEOUT_MS)
             // No page is wider than the screen here, so each one is the last of its chapter.
@@ -593,7 +664,7 @@ class LibraryScreensTest {
             awaitText("Read")
             assertEquals(false, staysOn())
             click("Read")
-            awaitText("Display")
+            awaitIcon("Display")
             assertEquals(true, staysOn())
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             awaitText("Read")

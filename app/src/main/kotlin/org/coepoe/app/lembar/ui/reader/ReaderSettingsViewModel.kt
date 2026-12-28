@@ -26,6 +26,7 @@ import timber.log.Timber
 import javax.inject.Inject
 
 private val SCROLL = booleanPreferencesKey("reader_scroll")
+private val TAP_ZONES = booleanPreferencesKey("reader_tap_zones")
 private val VOLUME_KEYS = booleanPreferencesKey("reader_volume_keys")
 private val TYPOGRAPHY = stringPreferencesKey("reader_typography")
 
@@ -35,6 +36,7 @@ private val JSON = Json { encodeDefaults = true }
 /** [ofBook] is there when this book has its own typography, and then replaces the [shared] one. */
 data class ReaderSettings(
     val scroll: Boolean = true,
+    val tapZones: Boolean = true,
     val volumeKeys: Boolean = false,
     val shared: ReaderTypography = ReaderTypography(),
     val ofBook: ReaderTypography? = null,
@@ -63,6 +65,7 @@ class ReaderSettingsViewModel
                 _settings.value =
                     ReaderSettings(
                         scroll = stored?.get(SCROLL) ?: true,
+                        tapZones = stored?.get(TAP_ZONES) ?: true,
                         volumeKeys = stored?.get(VOLUME_KEYS) ?: false,
                         shared = stored?.get(TYPOGRAPHY)?.let(::decode) ?: ReaderTypography(),
                         ofBook = stored?.get(bookTypography)?.let(::decode),
@@ -72,6 +75,9 @@ class ReaderSettingsViewModel
 
         /** For every book. */
         fun setScroll(scroll: Boolean) = change({ it.copy(scroll = scroll) }) { it[SCROLL] = scroll }
+
+        /** For every book. */
+        fun setTapZones(on: Boolean) = change({ it.copy(tapZones = on) }) { it[TAP_ZONES] = on }
 
         /** For every book. */
         fun setVolumeKeys(on: Boolean) = change({ it.copy(volumeKeys = on) }) { it[VOLUME_KEYS] = on }

@@ -1,6 +1,8 @@
 package org.coepoe.app.lembar.ui.reader
 
 import androidx.activity.compose.LocalActivity
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +39,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -167,6 +170,7 @@ private fun BoxScope.ReaderPages(
                     publication = state.publication,
                     scroll = it.scroll,
                     typography = it.typography,
+                    tapZones = it.tapZones,
                     volumeKeys = it.volumeKeys,
                     page = page,
                     // Not the collected one, which may still be from before the book was opened again.
@@ -302,18 +306,37 @@ private fun ReaderBottomBar(
     }
     val progress = LocalResources.current.progressText(locator?.locations?.totalProgression, title)
     BottomAppBar {
+        ChapterButton(publication, page, -1, R.drawable.ic_chapter_previous, R.string.reader_chapter_previous)
         Text(
             progress,
-            Modifier.weight(1f).padding(horizontal = 16.dp).semantics { contentDescription = progress },
+            Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = progress },
             overflow = TextOverflow.Ellipsis,
             maxLines = 1,
         )
-        TextButton(onClick = { onOpen(OpenSheet.CONTENTS) }) { Text(stringResource(R.string.reader_contents)) }
+        ChapterButton(publication, page, 1, R.drawable.ic_chapter_next, R.string.reader_chapter_next)
+        IconButton(onClick = { onOpen(OpenSheet.CONTENTS) }) {
+            Icon(painterResource(R.drawable.ic_contents), stringResource(R.string.reader_contents))
+        }
         if (publication.hasPanel) {
-            TextButton(onClick = { onOpen(OpenSheet.DISPLAY) }) { Text(stringResource(R.string.reader_display)) }
+            val display = stringResource(R.string.reader_display)
+            TextButton(onClick = { onOpen(OpenSheet.DISPLAY) }) {
+                Text("Aa", Modifier.clearAndSetSemantics { contentDescription = display })
+            }
         }
     }
 }
+
+@Composable
+private fun ChapterButton(
+    publication: Publication,
+    page: ShownPage,
+    by: Int,
+    @DrawableRes icon: Int,
+    @StringRes label: Int,
+) = IconButton(
+    onClick = { page.stepChapter(publication, by) },
+    enabled = page.steps.target(by, publication.readingOrder.size) != null,
+) { Icon(painterResource(icon), stringResource(label)) }
 
 /** A fixed layout is always shown in pages. */
 private val Publication.hasPanel get() = metadata.layout != Layout.FIXED

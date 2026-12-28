@@ -63,7 +63,10 @@
     <string name="reader_display">Display</string>
     <string name="reader_mode_scroll">Scroll</string>
     <string name="reader_mode_pages">Pages</string>
-    <string name="reader_volume_keys">Turn pages with the volume keys</string>
+    <string name="reader_tap_zones">Tap the left or right side to turn pages</string>
+    <string name="reader_volume_keys">Turn pages with the volume and media keys</string>
+    <string name="reader_chapter_previous">Previous chapter</string>
+    <string name="reader_chapter_next">Next chapter</string>
     <string name="reader_typography_book_only">Theme, font and layout only for this book</string>
     <string name="reader_theme">Theme</string>
     <string name="reader_theme_light">Light</string>

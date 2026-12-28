@@ -1,0 +1,191 @@
+package org.coepoe.app.lembar.ui.reader
+
+import android.view.View
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.input.InputListener
+import org.readium.r2.navigator.input.InputModifier
+import org.readium.r2.navigator.input.Key
+import org.readium.r2.navigator.input.KeyEvent
+import org.readium.r2.navigator.input.TapEvent
+import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Publication
+import android.view.KeyEvent as AndroidKeyEvent
+
+/** Less than all of it, so that a line cut off at the bottom is shown whole on the next screen. */
+private const val SCREEN_PART = 0.9
+
+private const val TAP_ZONES = 3
+
+/** 1 is the next screen, -1 the previous one. */
+private val TURN_KEYS =
+    mapOf(Key.ArrowUp to -1, Key.PageUp to -1, Key.ArrowDown to 1, Key.PageDown to 1, Key.Space to 1)
+
+/** 1 is to the right, which is back in a book read from right to left. */
+private val SIDE_KEYS = mapOf(Key.ArrowLeft to -1, Key.ArrowRight to 1)
+
+/** Those that have another use, so that they turn pages only when chosen. */
+private val VOLUME_KEYS =
+    mapOf(
+        Key.AudioVolumeUp to -1,
+        Key.MediaTrackPrevious to -1,
+        Key.AudioVolumeDown to 1,
+        Key.MediaTrackNext to 1,
+    )
+
+private val ANDROID_KEYS =
+    mapOf(
+        AndroidKeyEvent.KEYCODE_DPAD_UP to Key.ArrowUp,
+        AndroidKeyEvent.KEYCODE_DPAD_DOWN to Key.ArrowDown,
+        AndroidKeyEvent.KEYCODE_DPAD_LEFT to Key.ArrowLeft,
+        AndroidKeyEvent.KEYCODE_DPAD_RIGHT to Key.ArrowRight,
+        AndroidKeyEvent.KEYCODE_PAGE_UP to Key.PageUp,
+        AndroidKeyEvent.KEYCODE_PAGE_DOWN to Key.PageDown,
+        AndroidKeyEvent.KEYCODE_SPACE to Key.Space,
+        AndroidKeyEvent.KEYCODE_VOLUME_UP to Key.AudioVolumeUp,
+        AndroidKeyEvent.KEYCODE_VOLUME_DOWN to Key.AudioVolumeDown,
+        AndroidKeyEvent.KEYCODE_MEDIA_PREVIOUS to Key.MediaTrackPrevious,
+        AndroidKeyEvent.KEYCODE_MEDIA_NEXT to Key.MediaTrackNext,
+    )
+
+/** Whether the page moved; it does not at its end. Vertical text runs from right to left. */
+internal fun scrollScreen(by: Int) =
+    """(function () {
+  const page = document.scrollingElement;
+  const vertical = getComputedStyle(document.documentElement).writingMode !== 'horizontal-tb';
+  const left = page.scrollLeft;
+  const top = page.scrollTop;
+  const part = ${by * SCREEN_PART};
+  page.scrollBy({
+    left: vertical ? -part * window.innerWidth : 0,
+    top: vertical ? 0 : part * window.innerHeight,
+    behavior: 'instant',
+  });
+  return Math.abs(page.scrollLeft - left) >= 1 || Math.abs(page.scrollTop - top) >= 1;
+})()"""
+
+/** -1 on the left third, 1 on the right one, and null between them. */
+internal fun tapZone(
+    x: Float,
+    width: Int,
+): Int? =
+    when {
+        x * TAP_ZONES < width -> -1
+        x * TAP_ZONES > width * (TAP_ZONES - 1) -> 1
+        else -> null
+    }
+
+/** 1 for the next screen, -1 for the previous one, and null for a key that turns no page. */
+internal fun keyTurn(
+    key: Key,
+    shift: Boolean = false,
+    rtl: Boolean = false,
+    volumeKeys: Boolean = false,
+): Int? {
+    if (shift) return if (key == Key.Space) -1 else null
+    return TURN_KEYS[key] ?: SIDE_KEYS[key]?.let { if (rtl) -it else it } ?: VOLUME_KEYS[key]?.takeIf { volumeKeys }
+}
+
+/**
+ * Turns the pages of [page] for taps and keys. Readium reports no tap on a link, on a selection or after a long press,
+ * and no key pressed in a text field of the page.
+ */
+@OptIn(ExperimentalReadiumApi::class)
+internal class PageTurner(
+    private val page: ShownPage,
+    private val publication: Publication,
+    private val onTurn: () -> Unit,
+    private val onCenterTap: () -> Unit,
+) : InputListener {
+    var tapZones = false
+    var volumeKeys = false
+    private var turning: Job? = null
+
+    override fun onTap(event: TapEvent): Boolean {
+        val navigator = page.navigator?.takeIf { tapZones && it.shownPages().any() }
+        val side = navigator?.let { tapZone(event.point.x, it.publicationView.width) }
+        if (side == null) onCenterTap() else turn(navigator.inReadingOrder(side))
+        return true
+    }
+
+    /** From the page, when it has the focus. */
+    override fun onKey(event: KeyEvent): Boolean =
+        event.type == KeyEvent.Type.Down && (event.modifiers - InputModifier.Shift).isEmpty() &&
+            onKey(event.key, shift = InputModifier.Shift in event.modifiers)
+
+    /** From elsewhere, and the volume keys always. Only the down: Android sends the up to who took the down. */
+    fun onKey(event: AndroidKeyEvent): Boolean {
+        val key = ANDROID_KEYS[event.keyCode]?.takeIf { event.action == AndroidKeyEvent.ACTION_DOWN } ?: return false
+        val shift = event.hasModifiers(AndroidKeyEvent.META_SHIFT_ON)
+        return (shift || event.hasNoModifiers()) && onKey(key, shift, isRepeat = event.repeatCount > 0)
+    }
+
+    private fun onKey(
+        key: Key,
+        shift: Boolean,
+        isRepeat: Boolean = false,
+    ): Boolean {
+        val rtl = page.navigator?.inReadingOrder(1) == -1
+        val by = keyTurn(key, shift, rtl, volumeKeys) ?: return false
+        // Holding the key turns once.
+        if (!isRepeat) turn(by)
+        return true
+    }
+
+    private fun turn(by: Int) {
+        // At the end of a chapter a second turn before the first is done would skip the next one.
+        if (turning?.isActive == true) return
+        onTurn()
+        turning = page.navigator?.run { lifecycleScope.launch { turn(publication, page.steps, by) } }
+    }
+}
+
+/**
+ * Gives [turner] the keys that nothing else on the screen used. A sheet or dialog has a window of its own, which then
+ * gets the keys instead.
+ */
+@Composable
+internal fun UnusedKeys(turner: PageTurner) {
+    val view = LocalView.current
+    DisposableEffect(view, turner) {
+        val listener =
+            ViewCompat.OnUnhandledKeyEventListenerCompat { _, event -> !view.showsKeyboard() && turner.onKey(event) }
+        ViewCompat.addOnUnhandledKeyEventListener(view, listener)
+        onDispose { ViewCompat.removeOnUnhandledKeyEventListener(view, listener) }
+    }
+}
+
+private fun View.showsKeyboard() =
+    ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+
+/** Without the focus, the first arrow key would only move it to a button. */
+internal fun EpubNavigatorFragment.focusPage() {
+    if (shownPages().none { it.hasFocus() }) shownPages().firstOrNull()?.requestFocus()
+}
+
+/** While scrolling, about one screen, and at the end of a chapter like a swipe. */
+@OptIn(ExperimentalReadiumApi::class)
+private suspend fun EpubNavigatorFragment.turn(
+    publication: Publication,
+    steps: ChapterSteps,
+    by: Int,
+) {
+    // Readium would skip a chapter that is still loading.
+    if (shownPages().none()) return
+    if (overflow.value.scroll) {
+        val moved = withTimeoutOrNull(PAGE_TIMEOUT_MS) { evaluate(scrollScreen(by)) }
+        if (moved == "false") openChapter(publication, steps, by)
+    } else if (by > 0) {
+        goForward()
+    } else {
+        goBackward()
+    }
+}
