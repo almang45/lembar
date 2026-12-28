@@ -55,6 +55,11 @@
     <string name="reader_bookmarks_empty">Belum ada penanda di buku ini.</string>
     <string name="reader_bookmark_add">Tambah penanda</string>
     <string name="reader_bookmark_remove">Hapus penanda</string>
+    <string name="reader_search">Cari</string>
+    <string name="reader_search_label">Cari di buku ini</string>
+    <string name="reader_search_nothing">Tidak ditemukan.</string>
+    <string name="reader_search_limited">Hasil terlalu banyak: daftar berhenti di %1$d.</string>
+    <string name="reader_search_failed">Pencarian berhenti: buku tidak bisa dibaca.</string>
     <string name="reader_display">Tampilan</string>
     <string name="reader_mode_scroll">Gulir</string>
     <string name="reader_mode_pages">Halaman</string>

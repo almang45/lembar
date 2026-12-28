@@ -181,7 +181,7 @@ private fun Document.toXml() {
 }
 
 /** XML can name an element with a prefix. */
-private fun Element.localName() = tagName().substringAfter(':').lowercase()
+internal fun Element.localName() = tagName().substringAfter(':').lowercase()
 
 private fun Element.isDropped() =
     when (localName()) {

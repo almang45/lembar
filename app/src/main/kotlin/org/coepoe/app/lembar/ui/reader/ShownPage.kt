@@ -12,10 +12,17 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Locator
 
-/** Answers questions about the text that a [NovelReader] shows. */
+private const val HIGHLIGHT = "search"
+
+/** Readium makes it transparent, so that it suits every theme. */
+private const val HIGHLIGHT_TINT = 0xFFFFC107.toInt()
+
+/** Answers questions about the text that a [NovelReader] shows, and marks it. */
 @OptIn(ExperimentalReadiumApi::class)
 @Stable
 class ShownPage {
@@ -45,6 +52,12 @@ class ShownPage {
         val job = shown.lifecycleScope.launch { text = shown.firstVisibleElementLocator()?.text?.highlight }
         withTimeoutOrNull(PAGE_TIMEOUT_MS) { job.join() }
         return text
+    }
+
+    /** Marks the text of [locator], also when its chapter loads later; null removes the mark. */
+    suspend fun highlight(locator: Locator?) {
+        val mark = locator?.let { Decoration(HIGHLIGHT, it, Decoration.Style.Highlight(HIGHLIGHT_TINT)) }
+        navigator?.applyDecorations(listOfNotNull(mark), HIGHLIGHT)
     }
 }
 
