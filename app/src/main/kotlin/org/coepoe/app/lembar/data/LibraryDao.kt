@@ -10,12 +10,14 @@ import kotlinx.coroutines.flow.map
 import org.coepoe.app.lembar.source.comic.NaturalOrder
 
 private const val ITEM_COLUMNS =
-    "SELECT book.id, book.title, book.authors, book.coverPath, book.seriesIndex, series.name AS seriesName " +
-        "FROM book LEFT JOIN series ON series.id = book.seriesId "
+    "SELECT book.id, book.title, book.authors, book.coverPath, book.seriesIndex, series.name AS seriesName, " +
+        "book.format, book.status, book.tocCount, reading_progress.percent, reading_progress.tocNumber " +
+        "FROM book LEFT JOIN series ON series.id = book.seriesId " +
+        "LEFT JOIN reading_progress ON reading_progress.bookId = book.id "
 
 private const val MAX_SEARCH_LENGTH = 200
 
-enum class LibrarySort { TITLE, SERIES, RECENTLY_ADDED, RECENTLY_READ }
+enum class LibrarySort { RECENTLY_READ, TITLE, SERIES, RECENTLY_ADDED, PROGRESS }
 
 /** A book as lists show it: without the description, which may be long. */
 data class BookListItem(
@@ -25,6 +27,17 @@ data class BookListItem(
     val coverPath: String?,
     val seriesIndex: Double?,
     val seriesName: String?,
+    val format: BookFormat,
+    val status: BookStatus,
+    val tocCount: Int?,
+    /** Null when the book was never read; the same goes for [tocNumber], which may also be unknown. */
+    val percent: Double?,
+    val tocNumber: Int?,
+)
+
+data class BookmarkOfBook(
+    @Embedded val bookmark: BookmarkEntity,
+    val bookTitle: String,
 )
 
 data class BookDetails(
@@ -50,7 +63,9 @@ interface LibraryDao {
             "AND (book.title LIKE :pattern ESCAPE '!' OR book.authors LIKE :pattern ESCAPE '!' " +
             "OR series.name LIKE :pattern ESCAPE '!') " +
             "ORDER BY CASE :sort WHEN 'RECENTLY_ADDED' THEN book.addedAt " +
-            "WHEN 'RECENTLY_READ' THEN book.lastOpenedAt END DESC, " +
+            "WHEN 'RECENTLY_READ' THEN book.lastOpenedAt " +
+            "WHEN 'PROGRESS' THEN CASE book.status WHEN 'FINISHED' THEN 1.0 ELSE reading_progress.percent END " +
+            "END DESC, " +
             "book.title COLLATE NOCASE",
     )
     fun observeBooks(
@@ -79,6 +94,13 @@ interface LibraryDao {
             "WHERE book.id = :id",
     )
     fun observeDetails(id: String): Flow<BookDetails?>
+
+    /** The books by title; within a book the caller puts the bookmarks in order. */
+    @Query(
+        "SELECT bookmark.*, book.title AS bookTitle FROM bookmark JOIN book ON book.id = bookmark.bookId " +
+            "ORDER BY book.title COLLATE NOCASE, book.id",
+    )
+    fun observeBookmarks(): Flow<List<BookmarkOfBook>>
 }
 
 private val SERIES_ORDER =

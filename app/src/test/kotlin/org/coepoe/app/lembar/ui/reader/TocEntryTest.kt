@@ -1,6 +1,9 @@
 package org.coepoe.app.lembar.ui.reader
 
 import kotlinx.coroutines.runBlocking
+import org.coepoe.app.lembar.epub.TocEntry
+import org.coepoe.app.lembar.epub.tocCount
+import org.coepoe.app.lembar.epub.tocEntries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -26,18 +29,18 @@ class TocEntryTest {
         vararg children: Link,
     ) = Link(checkNotNull(Href(href)), MediaType.XHTML, title, children = children.toList())
 
-    private fun contents(vararg toc: Link): List<TocEntry> =
-        runBlocking {
-            Publication(
-                Manifest(
-                    metadata = Metadata(localizedTitle = LocalizedString("Judul")),
-                    readingOrder = listOf("a.xhtml", "b.xhtml", "c.xhtml", "d.xhtml").map { link(it) },
-                    tableOfContents = toc.toList(),
-                ),
-                servicesBuilder =
-                    Publication.ServicesBuilder(positions = PerResourcePositionsService.createFactory(MediaType.XHTML)),
-            ).tocEntries()
-        }
+    private fun publication(vararg toc: Link) =
+        Publication(
+            Manifest(
+                metadata = Metadata(localizedTitle = LocalizedString("Judul")),
+                readingOrder = listOf("a.xhtml", "b.xhtml", "c.xhtml", "d.xhtml").map { link(it) },
+                tableOfContents = toc.toList(),
+            ),
+            servicesBuilder =
+                Publication.ServicesBuilder(positions = PerResourcePositionsService.createFactory(MediaType.XHTML)),
+        )
+
+    private fun contents(vararg toc: Link): List<TocEntry> = runBlocking { publication(*toc).tocEntries() }
 
     @Test
     fun `nested entries become one list with the place each leads to`() {
@@ -137,8 +140,10 @@ class TocEntryTest {
 
     @Test
     fun `only entries that lead into the book are counted`() {
-        val contents =
-            contents(link("#", "Part", link("a.xhtml", "One")), link("gone.xhtml", "Gone"), link("b.xhtml", "Two"))
+        val toc =
+            arrayOf(link("#", "Part", link("a.xhtml", "One")), link("gone.xhtml", "Gone"), link("b.xhtml", "Two"))
+        assertEquals("by a scan", 2, publication(*toc).tocCount())
+        val contents = contents(*toc)
         assertEquals(
             listOf(null, TocPosition(1, 2, "One"), null, TocPosition(2, 2, "Two")),
             contents.indices.map(contents::positionOf),

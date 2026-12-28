@@ -74,4 +74,41 @@ class MigrationTest {
                 }
             }
         }
+
+    @Test
+    fun version3KeepsThePositionsAndReadsEveryFileOnceMore() =
+        runBlocking {
+            helper.createDatabase(2).use {
+                it.execSQL(
+                    "INSERT INTO source (id, kind, name, uriOrUrl, state) VALUES ('s1', 'LOCAL_TREE', '', '', 'OK')",
+                )
+                it.execSQL(
+                    "INSERT INTO book " +
+                        "(id, identity, type, format, title, status, addedAt, lastOpenedAt, metadataLocked) " +
+                        "VALUES ('b1', 'epub:1', 'NOVEL', 'EPUB', 'Dibuka', 'UNREAD', 1, 2, 0), " +
+                        "('b2', 'epub:2', 'NOVEL', 'EPUB', 'Baru', 'UNREAD', 1, NULL, 0)",
+                )
+                it.execSQL(
+                    "INSERT INTO book_location (id, bookId, sourceId, uri, size, lastModified) " +
+                        "VALUES ('l1', 'b1', 's1', 'uri', 5, 6)",
+                )
+                it.execSQL("INSERT INTO reading_progress (bookId, percent, updatedAt) VALUES ('b1', 0.5, 1)")
+            }
+
+            helper.runMigrationsAndValidate(3, listOf(MIGRATION_2_3)).use { connection ->
+                connection.execSQL("INSERT INTO ignored_file (sourceId, uri) VALUES ('s1', 'other')")
+                val rows =
+                    "SELECT title, status, tocCount, percent, tocNumber, size, lastModified FROM book " +
+                        "LEFT JOIN reading_progress ON reading_progress.bookId = book.id " +
+                        "LEFT JOIN book_location ON book_location.bookId = book.id ORDER BY book.id"
+                connection.prepare(rows).use {
+                    assertTrue(it.step())
+                    assertEquals(listOf("Dibuka", "READING"), listOf(it.getText(0), it.getText(1)))
+                    assertEquals(0.5, it.getDouble(3), 0.0)
+                    assertEquals(listOf(true, true, true, true), listOf(2, 4, 5, 6).map(it::isNull))
+                    assertTrue(it.step())
+                    assertEquals(listOf("Baru", "UNREAD"), listOf(it.getText(0), it.getText(1)))
+                }
+            }
+        }
 }

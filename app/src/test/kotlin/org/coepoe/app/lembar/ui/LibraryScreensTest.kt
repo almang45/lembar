@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -26,6 +27,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
@@ -41,6 +44,7 @@ import org.coepoe.app.lembar.MainActivity
 import org.coepoe.app.lembar.data.BookEntity
 import org.coepoe.app.lembar.data.BookFormat
 import org.coepoe.app.lembar.data.BookType
+import org.coepoe.app.lembar.data.BookmarkEntity
 import org.coepoe.app.lembar.data.ReadingProgressEntity
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -90,12 +94,13 @@ class LibraryScreensTest : AppScreens() {
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitText("Alpha")
-            click("Open library")
+            click("Library")
             awaitText("Beta")
             compose.onNodeWithText("Search title, author or series").performTextInput("alp")
             compose.waitUntilDoesNotExist(hasText("Beta"), TIMEOUT_MS)
             click("List")
-            click("Alpha")
+            clickIcon("Options for Alpha")
+            click("Details")
             awaitText("Unread · EPUB")
             click("Edit")
 
@@ -114,6 +119,82 @@ class LibraryScreensTest : AppScreens() {
 
         val book = withDatabase { db -> db.bookDao().get("Alpha") }
         assertEquals("Gamma" to true, book?.run { title to metadataLocked })
+    }
+
+    @Test
+    fun `card tells the progress, marks as finished and deletes after a question`() {
+        withDatabase { db ->
+            db.bookDao().insert(
+                BookEntity("b1", "epub:1", BookType.NOVEL, BookFormat.EPUB, "Alpha", addedAt = 1, tocCount = 260),
+            )
+            db.readingProgressDao().upsert(ReadingProgressEntity("b1", percent = 0.04, updatedAt = 1, tocNumber = 14))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Library")
+            awaitText("14/260")
+            awaitIcon("4 percent, entry 14 of 260, 246 left")
+            clickIcon("Options for Alpha")
+            click("Mark as finished")
+            awaitIcon("100 percent, entry 260 of 260")
+
+            clickIcon("Options for Alpha")
+            click("Delete")
+            click("Cancel")
+            compose.waitUntilDoesNotExist(hasText("Cancel"), TIMEOUT_MS)
+            awaitText("Alpha")
+            clickIcon("Options for Alpha")
+            click("Delete")
+            awaitText("Delete “Alpha”?")
+            click("Delete")
+            compose.waitUntilDoesNotExist(hasText("Alpha"), TIMEOUT_MS)
+        }
+        assertEquals(null, withDatabase { it.bookDao().get("b1") })
+    }
+
+    @OptIn(InternalReadiumApi::class)
+    @Test
+    fun `bookmark in the library opens its place, the card the stored one`() {
+        addBook()
+
+        fun json(chapter: Int) =
+            """{"href":"chapter_0000$chapter.xhtml","type":"application/xhtml+xml",""" +
+                """"locations":{"totalProgression":0.5}}"""
+        withDatabase { db ->
+            db.readingProgressDao().upsert(ReadingProgressEntity("b1", json(2), percent = 0.3, updatedAt = 1))
+            db.bookmarkDao().insert(BookmarkEntity("m1", "b1", json(3), excerpt = "Some text", createdAt = 1))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun awaitChapter(index: Int) =
+                compose.waitUntil(TIMEOUT_MS) {
+                    var current: Int? = null
+                    scenario.onActivity { activity ->
+                        val views = activity.window.decorView.allViews
+                        current = views.filterIsInstance<R2ViewPager>().firstOrNull()?.currentItem
+                    }
+                    current == index
+                }
+            click("Library")
+            click("Alpha")
+            awaitChapter(1)
+            clickIcon("Back")
+            click("Bookmarks")
+            awaitText("Alpha")
+            click("Some text")
+            awaitChapter(2)
+        }
+    }
+
+    @Test
+    fun `settings lead to the folders and back leads home`() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Settings")
+            click("Sources")
+            awaitText("Add folder")
+            clickIcon("Back")
+            awaitText("The folders that hold your books")
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            awaitText("Choose folders")
+        }
     }
 
     @Test
@@ -444,6 +525,28 @@ class LibraryScreensTest : AppScreens() {
                 .onNodeWithText("Authors")
                 .assertTextContains(authors)
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(10)))
+        }
+    }
+
+    @Test
+    fun `filter and scroll position survive the bookmarks tab`() {
+        withDatabase { db ->
+            (listOf("Beta") + (10..69).map { "Alpha $it" }).forEach {
+                db.bookDao().insert(BookEntity(it, it, BookType.NOVEL, BookFormat.EPUB, it, addedAt = 1))
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Library")
+            awaitText("Alpha 10")
+            compose.onNodeWithText("Search title, author or series").performTextInput("alp")
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Alpha 69"))
+            click("Bookmarks")
+            awaitText("No bookmarks yet.")
+            click("Reading")
+            awaitText("Alpha 69")
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+            awaitText("Alpha 10")
+            compose.onNodeWithText("Beta").assertDoesNotExist()
         }
     }
 }

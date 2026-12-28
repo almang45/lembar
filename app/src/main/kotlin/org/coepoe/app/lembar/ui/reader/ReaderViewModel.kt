@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.coepoe.app.lembar.data.BookDao
@@ -26,10 +27,11 @@ import org.coepoe.app.lembar.data.BookLocationDao
 import org.coepoe.app.lembar.data.ReadingProgressDao
 import org.coepoe.app.lembar.data.ReadingProgressEntity
 import org.coepoe.app.lembar.epub.EpubOpener
+import org.coepoe.app.lembar.epub.TocEntry
+import org.coepoe.app.lembar.epub.tocEntries
 import org.coepoe.app.lembar.source.FileStamp
 import org.coepoe.app.lembar.source.LocalFolders
 import org.coepoe.app.lembar.ui.ReaderRoute
-import org.json.JSONObject
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.locate
@@ -37,6 +39,7 @@ import org.readium.r2.shared.publication.services.locateProgression
 import javax.inject.Inject
 
 private const val SAVE_DELAY_MS = 2_000L
+private const val STARTED = "started"
 
 sealed interface ReaderState {
     data object Opening : ReaderState
@@ -78,6 +81,9 @@ class ReaderViewModel
 
         val title: String = route.title
 
+        // Only once: after process death the reader is somewhere else, and has been stored.
+        private var start = route.locatorJson.takeIf { savedState.get<Boolean>(STARTED) == null }?.let(::parseLocator)
+
         private val _state = MutableStateFlow<ReaderState>(ReaderState.Opening)
         val state: StateFlow<ReaderState> = _state.asStateFlow()
 
@@ -91,16 +97,20 @@ class ReaderViewModel
         /** Where the pages have to go. Not replayed, as new pages start at [locator], which is there already. */
         val jumps: SharedFlow<Locator> = _jumps.asSharedFlow()
 
+        /** The number of the entry being read. */
+        private val tocNumber = MutableStateFlow<Int?>(null)
+
         @Volatile
-        private var saved: Locator? = null
+        private var saved: Pair<Locator?, Int?> = null to null
 
         private val resumes = Channel<Unit>(Channel.CONFLATED)
 
         init {
+            savedState[STARTED] = true
             // EpubOpener asks for IO.
             viewModelScope.launch(Dispatchers.IO) { hold() }
             viewModelScope.launch {
-                _locator.collectLatest {
+                combine(_locator, tocNumber, ::Pair).collectLatest {
                     delay(SAVE_DELAY_MS)
                     save()
                 }
@@ -110,6 +120,11 @@ class ReaderViewModel
         fun onLocatorChanged(locator: Locator) {
             // A late report from a navigator whose file was replaced must not undo the restored position.
             if (_state.value is ReaderState.Ready) _locator.value = locator
+        }
+
+        /** Null before the first entry. */
+        internal fun onEntryChanged(entry: TocPosition?) {
+            tocNumber.value = entry?.number
         }
 
         /** Goes to a place in the book, or about as far into it when its chapter is gone. */
@@ -139,8 +154,11 @@ class ReaderViewModel
         }
 
         private suspend fun hold() {
-            _locator.value = orNull("restoring the position") { findSaved() }
-            saved = _locator.value
+            val stored = orNull("restoring the position") { progress.get(route.id) }
+            val storedLocator = stored?.locatorJson?.let(::parseLocator)
+            tocNumber.value = stored?.tocNumber
+            saved = storedLocator to stored?.tocNumber
+            _locator.value = storedLocator
             while (true) {
                 val book = open()
                 if (book == null) {
@@ -158,10 +176,17 @@ class ReaderViewModel
         /** Returns when the book has to be opened again. */
         private suspend fun show(book: OpenBook) {
             try {
+                val contents = book.publication.tocEntries()
                 // Without it the book is only missing under Continue reading.
-                orNull("marking the book as opened") { books.setLastOpenedAt(route.id, System.currentTimeMillis()) }
-                _locator.value = _locator.value?.let { book.publication.closestTo(it) }
-                _state.value = ReaderState.Ready(book.publication, book.publication.tocEntries())
+                orNull("marking the book as opened") {
+                    books.setOpened(route.id, System.currentTimeMillis(), contents.count { it.locator != null })
+                }
+                // Not before the book is open: a place it never showed must not replace the stored one.
+                _locator.value =
+                    start?.let { book.publication.closestTo(it) }
+                        ?: _locator.value?.let { book.publication.closestTo(it) }
+                start = null
+                _state.value = ReaderState.Ready(book.publication, contents)
                 do {
                     resumes.receive()
                 } while (_state.value is ReaderState.Ready && !book.isReplaced(folders.findStamp(book.uri)))
@@ -179,16 +204,14 @@ class ReaderViewModel
                 opener.open(uri)?.let { publication -> OpenBook(uri, stamp, publication) }
             }
 
-        private suspend fun findSaved(): Locator? =
-            progress.get(route.id)?.locatorJson?.let { Locator.fromJSON(JSONObject(it)) }
-
         /** The same place while its chapter still exists, else about as far into the book; null is the beginning. */
         private suspend fun Publication.closestTo(locator: Locator): Locator? =
             locate(locator) ?: locator.locations.totalProgression?.let { locateProgression(it) }
 
         private suspend fun save() {
             val locator = _locator.value
-            if (locator == null || locator == saved) return
+            val current = locator to tocNumber.value
+            if (locator == null || current == saved) return
             orNull("saving the position") {
                 progress.upsert(
                     ReadingProgressEntity(
@@ -196,9 +219,10 @@ class ReaderViewModel
                         locatorJson = locator.toJSON().toString(),
                         percent = locator.locations.totalProgression ?: 0.0,
                         updatedAt = System.currentTimeMillis(),
+                        tocNumber = current.second,
                     ),
                 )
-                saved = locator
+                saved = current
             }
         }
     }

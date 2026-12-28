@@ -14,11 +14,14 @@ import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.coepoe.app.lembar.book.BookEditor
 import org.coepoe.app.lembar.cover.CoverStore
 import org.coepoe.app.lembar.data.BookEntity
 import org.coepoe.app.lembar.data.BookFormat
 import org.coepoe.app.lembar.data.BookStatus
+import org.coepoe.app.lembar.data.BookmarkEntity
 import org.coepoe.app.lembar.data.LembarDatabase
+import org.coepoe.app.lembar.data.ReadingProgressEntity
 import org.coepoe.app.lembar.data.SourceKind
 import org.coepoe.app.lembar.data.SourceState
 import org.coepoe.app.lembar.epub.EpubMetadataReader
@@ -243,6 +246,56 @@ class LibraryScannerTest {
         assertFalse(book("epub:gone").id in locations().map { it.bookId })
 
         assertEquals(ScanReport(), scan())
+    }
+
+    @Test
+    fun `update brings the new number of entries and keeps the position`() {
+        fun writeNovel(chapters: Int) {
+            val metadata = """<dc:identifier id="uid">a</dc:identifier><dc:title>A</dc:title>"""
+            val toc = (1..chapters).joinToString("") { """<li><a href="chapter_0000$it.xhtml">$it</a></li>""" }
+            write("a.epub", epub(metadata, chapters, png(), toc = toc))
+        }
+        writeNovel(chapters = 1)
+        scan()
+        val id = book("epub:a").id
+        assertEquals(1, book("epub:a").tocCount)
+        val progress = ReadingProgressEntity(id, percent = 0.9, updatedAt = 1, tocNumber = 1)
+        runBlocking { db.readingProgressDao().upsert(progress) }
+
+        writeNovel(chapters = 3)
+        scan()
+
+        assertEquals(id to 3, book("epub:a").run { this.id to tocCount })
+        assertEquals(progress, runBlocking { db.readingProgressDao().get(id) })
+    }
+
+    @Test
+    fun `deleted book does not come back, even updated, until its folder is added again`() {
+        write("a.epub", novel("a"))
+        write("b.epub", novel("b"))
+        scan()
+        val deleted = book("epub:a")
+        runBlocking {
+            db.readingProgressDao().upsert(ReadingProgressEntity(deleted.id, percent = 0.5, updatedAt = 1))
+            db.bookmarkDao().insert(BookmarkEntity("m1", deleted.id, "{}", createdAt = 1))
+            BookEditor(app, db, CoverStore(app)).delete(deleted.id)
+
+            assertNull(db.readingProgressDao().get(deleted.id))
+            assertEquals(emptyList<BookmarkEntity>(), db.bookmarkDao().observe(deleted.id).first())
+        }
+        assertFalse(File(checkNotNull(deleted.coverPath)).exists())
+        assertTrue(File(temporary.root, "Books/a.epub").exists())
+
+        write("a.epub", novel("a", title = "Longer than before"))
+        assertEquals(ScanReport(), scan())
+        assertEquals(listOf("Title b"), books().map { it.title })
+
+        runBlocking {
+            db.sourceDao().delete(sourceId)
+            db.sourceDao().findOrCreate(SourceKind.LOCAL_TREE, "Books", tree.toString())
+        }
+        scan()
+        assertEquals(2, books().size)
     }
 
     @Test
@@ -517,5 +570,23 @@ class LibraryScannerTest {
 
         runBlocking { db.sourceDao().setLastScanAt(sourceId, System.currentTimeMillis() - 16 * 60 * 1000) }
         assertEquals(ScanReport(stored = 1), scan(staleOnly = true))
+    }
+
+    @Test
+    fun `deleted during a scan stays deleted`() {
+        write("a.epub", novel("a"))
+        write("b.epub", novel("b"))
+        scan()
+        runBlocking {
+            locations().forEach { db.bookLocationDao().upsert(it.copy(size = null, lastModified = null)) }
+            val id = book("epub:b").id
+            scanner.scan(staleOnly = false) { done, _ ->
+                if (done == 0) runBlocking { BookEditor(app, db, CoverStore(app)).delete(id) }
+            }
+        }
+        val after = books().map { it.title }
+        assertEquals("covers", 1, File(app.filesDir, "thumbs").list()?.size)
+        scan()
+        assertEquals("then ${books().map { it.title }} with ${locations().size} locations", listOf("Title a"), after)
     }
 }

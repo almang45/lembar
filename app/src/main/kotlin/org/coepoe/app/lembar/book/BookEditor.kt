@@ -54,6 +54,22 @@ class BookEditor
             edit: BookEdit,
         ) = mutex.withLock { store(bookId, edit) }
 
+        /**
+         * Deletes the book with its position and bookmarks. Its files stay in their folders, to which there is no write
+         * access, and scans pass them by from now on.
+         */
+        suspend fun delete(bookId: String) =
+            mutex.withLock {
+                val cover =
+                    db.withWriteTransaction {
+                        val book = db.bookDao().get(bookId)
+                        db.bookLocationDao().ignoreFilesOf(bookId)
+                        db.bookDao().delete(bookId)
+                        book?.coverPath
+                    }
+                cover?.let { covers.delete(it) }
+            }
+
         private suspend fun store(
             bookId: String,
             edit: BookEdit,

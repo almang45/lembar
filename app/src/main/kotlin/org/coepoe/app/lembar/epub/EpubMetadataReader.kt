@@ -44,6 +44,7 @@ sealed interface EpubReadResult {
     class Success(
         val metadata: EpubMetadata,
         val cover: ByteArray?,
+        val tocCount: Int,
         val coverFailed: Boolean = false,
     ) : EpubReadResult
 
@@ -101,22 +102,24 @@ class EpubMetadataReader
 
         private suspend fun Publication.toResult(asset: Asset): EpubReadResult {
             val epubMetadata = metadata.toEpubMetadata()
+            val tocCount = tocCount()
             return try {
-                EpubReadResult.Success(epubMetadata, coverBytes(asset))
+                EpubReadResult.Success(epubMetadata, coverBytes(asset), tocCount)
             } catch (e: IOException) {
-                withoutCover(epubMetadata, e)
+                withoutCover(epubMetadata, tocCount, e)
             } catch (e: OutOfMemoryError) {
                 // Loading one oversized image; its memory is free again here.
-                withoutCover(epubMetadata, e)
+                withoutCover(epubMetadata, tocCount, e)
             }
         }
 
         private fun withoutCover(
             metadata: EpubMetadata,
+            tocCount: Int,
             error: Throwable,
         ): EpubReadResult {
             Timber.w("cannot read cover: %s", error.javaClass.simpleName)
-            return EpubReadResult.Success(metadata, cover = null, coverFailed = true)
+            return EpubReadResult.Success(metadata, cover = null, tocCount, coverFailed = true)
         }
 
         /** Not Readium's `cover()`: that decodes at full size, some 150 MB for a 5000x7500 cover. */

@@ -9,6 +9,9 @@ data object HomeRoute
 data object LibraryRoute
 
 @Serializable
+data object SettingsRoute
+
+@Serializable
 data object SourcesRoute
 
 @Serializable
@@ -16,11 +19,15 @@ data class BookRoute(
     val id: String,
 )
 
-/** [title] is the one to show: a book is not renamed while it is open. */
+/**
+ * [title] is the one to show: a book is not renamed while it is open. [locatorJson] is where to start instead of at the
+ * stored position.
+ */
 @Serializable
 data class ReaderRoute(
     val id: String,
     val title: String,
+    val locatorJson: String? = null,
 )
 
 @Serializable

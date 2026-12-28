@@ -90,7 +90,8 @@ class LibraryScanner
             listing: FolderListing,
             onProgress: (done: Int, total: Int) -> Unit,
         ): ScanReport? {
-            val diff = diff(db.bookLocationDao().forSource(source.id), listing.files)
+            val ignored = db.bookLocationDao().ignoredUris(source.id).toSet()
+            val diff = diff(db.bookLocationDao().forSource(source.id), listing.files.filter { it.uri !in ignored })
             var failed = 0
             diff.changed.forEachIndexed { index, file ->
                 onProgress(index, diff.changed.size)
@@ -163,6 +164,10 @@ class LibraryScanner
                 db.withWriteTransaction {
                     val replaced = db.bookLocationDao().forUri(source.id, file.uri)?.let { db.bookDao().get(it.bookId) }
                     val existing = db.bookDao().findByIdentity(book.identity)
+                    // Its book was deleted while this scan was running.
+                    if (file.uri in db.bookLocationDao().ignoredUris(source.id)) {
+                        return@withWriteTransaction setOfNotNull(book.coverPath) - setOfNotNull(existing?.coverPath)
+                    }
                     val locked = existing?.metadataLocked == true
                     // A locked book keeps its series, so do not create one that would stay empty.
                     val seriesId =
@@ -210,6 +215,7 @@ class LibraryScanner
                     description = metadata.description,
                     seriesIndex = metadata.series?.index,
                     addedAt = System.currentTimeMillis(),
+                    tocCount = result.tocCount,
                 )
             return ScannedBook(book, metadata.series?.name, result.cover, result.coverFailed)
         }

@@ -30,9 +30,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.coepoe.app.lembar.R
+import org.coepoe.app.lembar.epub.TocEntry
 import org.readium.r2.shared.publication.Locator
 
 private const val NO_ENTRY = -1
@@ -126,22 +128,33 @@ private fun BookmarkRow(
     onJump: (Locator) -> Unit,
     onRemove: () -> Unit,
 ) {
-    val locator = bookmark.locator
-    val percent = LocalResources.current.progressText(locator.locations.totalProgression)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).clickable { onJump(locator) }.padding(vertical = 8.dp)) {
-            Text(listOfNotNull(percent.ifEmpty { null }, locator.title).joinToString(" · "))
-            bookmark.excerpt?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        BookmarkText(bookmark, onJump, Modifier.weight(1f))
         IconButton(onClick = onRemove) {
             Icon(painterResource(R.drawable.ic_bookmark_filled), stringResource(R.string.reader_bookmark_remove))
+        }
+    }
+}
+
+/** Where [bookmark] is and the text there; the [inset] at the sides can be tapped as well. */
+@Composable
+internal fun BookmarkText(
+    bookmark: Bookmark,
+    onOpen: (Locator) -> Unit,
+    modifier: Modifier = Modifier,
+    inset: Dp = 0.dp,
+) {
+    val locator = bookmark.locator
+    val percent = LocalResources.current.progressText(locator.locations.totalProgression)
+    Column(modifier.clickable { onOpen(locator) }.padding(horizontal = inset, vertical = 8.dp)) {
+        Text(listOfNotNull(percent.ifEmpty { null }, locator.title).joinToString(" · "))
+        bookmark.excerpt?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
