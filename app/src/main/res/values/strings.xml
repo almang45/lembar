@@ -49,6 +49,9 @@
     <string name="book_series">Series: %1$s</string>
     <string name="read">Read</string>
     <string name="reader_progress">%1$d%%</string>
+    <string name="reader_progress_entry">%1$d/%2$d</string>
+    <string name="reader_progress_spoken">%1$d percent</string>
+    <string name="reader_progress_entry_spoken">entry %1$d of %2$d, %3$s</string>
     <string name="reader_contents">Contents</string>
     <string name="reader_contents_empty">This book has no table of contents.</string>
     <string name="reader_bookmarks">Bookmarks</string>

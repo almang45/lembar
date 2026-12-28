@@ -49,6 +49,9 @@
     <string name="book_series">Seri: %1$s</string>
     <string name="read">Baca</string>
     <string name="reader_progress">%1$d%%</string>
+    <string name="reader_progress_entry">%1$d/%2$d</string>
+    <string name="reader_progress_spoken">%1$d persen</string>
+    <string name="reader_progress_entry_spoken">entri %1$d dari %2$d, %3$s</string>
     <string name="reader_contents">Daftar isi</string>
     <string name="reader_contents_empty">Buku ini tidak punya daftar isi.</string>
     <string name="reader_bookmarks">Penanda</string>

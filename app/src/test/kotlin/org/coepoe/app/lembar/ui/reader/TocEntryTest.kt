@@ -16,6 +16,7 @@ import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.mediatype.MediaType
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class TocEntryTest {
@@ -118,9 +119,29 @@ class TocEntryTest {
     @Test
     fun `progress shows what is known`() {
         val resources = RuntimeEnvironment.getApplication().resources
-        assertEquals("43% · Chapter 12: Rain", resources.progressText(0.426, "Chapter 12: Rain"))
-        assertEquals("Chapter 1", resources.progressText(null, "Chapter 1"))
-        assertEquals("0%", resources.progressText(0.0, title = null))
-        assertEquals("", resources.progressText(null, title = null))
+        val entry = TocPosition(14, 260, "Chapter 12: Rain")
+        assertEquals("4% · 14/260", resources.progressText(0.042, entry))
+        assertEquals("14/260", resources.progressText(null, entry))
+        assertEquals("0%", resources.progressText(0.0))
+        assertEquals("", resources.progressText(null))
+        assertEquals("4 percent, entry 14 of 260, Chapter 12: Rain", resources.progressDescription(0.042, entry))
+        assertEquals("0 percent", resources.progressDescription(0.0, null))
+    }
+
+    @Test
+    @Config(qualifiers = "in")
+    fun `progress is read out in Indonesian`() {
+        val resources = RuntimeEnvironment.getApplication().resources
+        assertEquals("4 persen, entri 1 dari 2, Bab", resources.progressDescription(0.04, TocPosition(1, 2, "Bab")))
+    }
+
+    @Test
+    fun `only entries that lead into the book are counted`() {
+        val contents =
+            contents(link("#", "Part", link("a.xhtml", "One")), link("gone.xhtml", "Gone"), link("b.xhtml", "Two"))
+        assertEquals(
+            listOf(null, TocPosition(1, 2, "One"), null, TocPosition(2, 2, "Two")),
+            contents.indices.map(contents::positionOf),
+        )
     }
 }

@@ -324,7 +324,7 @@ class LibraryScreensTest {
             compose.waitUntilDoesNotExist(hasText("One"), TIMEOUT_MS)
             // The bars are gone; a tap on a page that has not loaded brings them back.
             compose.onRoot().performTouchInput { click(center) }
-            awaitText("50% · Three")
+            awaitText("50% · 2/2")
 
             compose.onNodeWithContentDescription("Add bookmark").performClick()
             compose.waitUntilAtLeastOneExists(hasContentDescription("Remove bookmark"), TIMEOUT_MS)
@@ -332,13 +332,13 @@ class LibraryScreensTest {
             click("One")
             compose.waitUntilDoesNotExist(hasText("Three"), TIMEOUT_MS)
             compose.onRoot().performTouchInput { click(center) }
-            awaitText("0% · One")
+            awaitText("0% · 1/2")
             clickIcon("Contents")
             click("Bookmarks")
             click("50%")
             compose.waitUntilDoesNotExist(hasText("Bookmarks"), TIMEOUT_MS)
             compose.onRoot().performTouchInput { click(center) }
-            awaitText("50% · Three")
+            awaitText("50% · 2/2")
             compose.onNodeWithContentDescription("Remove bookmark").performClick()
             compose.waitUntilAtLeastOneExists(hasContentDescription("Add bookmark"), TIMEOUT_MS)
 
@@ -349,7 +349,7 @@ class LibraryScreensTest {
             click("35%")
             compose.waitUntilDoesNotExist(hasText("Search in this book"), TIMEOUT_MS)
             compose.onRoot().performTouchInput { click(center) }
-            awaitText("35% · One")
+            awaitText("35% · 1/2")
         }
     }
 
@@ -373,30 +373,30 @@ class LibraryScreensTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")
             click("Read")
-            awaitText("C1")
+            awaitText("1/2")
             scenario.loadThirdPage()
             // Readium waits a moment before it reports a place.
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
-            awaitText("50% · C2")
+            awaitText("50% · 2/2")
         }
     }
 
     // Otherwise text has no real width.
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
-    fun `long title in the bar is cut to one line and read out in full`() {
+    fun `progress in the bar fits on one line and is read out with the title`() {
         val title = "Natural Performance ".repeat(50).trim()
         addBook("""<li><a href="chapter_00001.xhtml">$title</a></li>""")
         ActivityScenario.launch(MainActivity::class.java).use {
             click("Alpha")
             click("Read")
-            compose.waitUntilAtLeastOneExists(hasContentDescription(title, substring = true), TIMEOUT_MS)
+            awaitIcon("entry 1 of 1, $title")
             val layouts = mutableListOf<TextLayoutResult>()
             compose
                 .onNodeWithContentDescription(title, substring = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val layout = layouts.single()
-            assertEquals(1 to true, layout.lineCount to layout.isLineEllipsized(0))
+            assertEquals(1 to false, layout.lineCount to layout.isLineEllipsized(0))
         }
     }
 

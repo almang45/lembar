@@ -301,15 +301,16 @@ private fun ReaderBottomBar(
     // The files are looked through one by one.
     val file = remember(publication, locator?.href) { locator?.let { publication.chapterOf(it) } }
     // Not from the file alone, as one can hold many chapters.
-    val title by produceState<String?>(null, book, file, page.settled) {
-        value = file?.let { page.currentEntry(book.contents, it) }?.let { book.contents[it].title }
+    val entry by produceState<TocPosition?>(null, book, file, page.settled) {
+        value = file?.let { page.currentEntry(book.contents, it) }?.let(book.contents::positionOf)
     }
-    val progress = LocalResources.current.progressText(locator?.locations?.totalProgression, title)
+    val progression = locator?.locations?.totalProgression
+    val description = LocalResources.current.progressDescription(progression, entry)
     BottomAppBar {
         ChapterButton(publication, page, -1, R.drawable.ic_chapter_previous, R.string.reader_chapter_previous)
         Text(
-            progress,
-            Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = progress },
+            LocalResources.current.progressText(progression, entry),
+            Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = description },
             overflow = TextOverflow.Ellipsis,
             maxLines = 1,
         )
