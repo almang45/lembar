@@ -91,8 +91,7 @@ private val ANDROID_KEYS =
 internal fun scrollScreen(
     by: Int,
     covered: Double,
-) =
-    """(function () {
+) = """(function () {
   const page = document.scrollingElement;
   const vertical = getComputedStyle(document.documentElement).writingMode !== 'horizontal-tb';
   const left = page.scrollLeft;
