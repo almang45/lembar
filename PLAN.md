@@ -249,7 +249,7 @@ Perubahan dari plan lama: `deletedAt` (tombstone) dibuang karena tidak ada sync 
 | `series` | `id` PK, `name`, `type`, `readingMode` |
 | `reading_progress` | `bookId` PK, `locatorJson`, `pageIndex`, `pageOffset`, `percent`, `updatedAt` |
 | `progress_outbox` | `bookId` PK, `pageNum`, `updatedAt`, `attempts` |
-| `bookmark` | `id` PK, `bookId` FK, `locatorJson`, `pageIndex`, `label`, `createdAt` |
+| `bookmark` | `id` PK, `bookId` FK, `locatorJson`, `excerpt` (teks di posisi itu, nullable), `createdAt`; `pageIndex` untuk komik menyusul di F3 |
 | `highlight` | `id` PK, `bookId` FK, `locatorJson`, `text`, `color`, `note`, `createdAt`, `updatedAt` |
 | `collection`, `book_collection` | `id`, `name`, `sortOrder`; tabel silang |
 | `tag`, `book_tag` | `id`, `name`; tabel silang |

@@ -273,7 +273,8 @@ private class CenterTapListener(
 @OptIn(ExperimentalReadiumApi::class)
 private fun EpubNavigatorFragment.canPan(direction: Int) = shownPages().any { it.canScrollHorizontally(direction) }
 
-private fun Locator.isAt(other: Locator?): Boolean {
+/** shortcut: a place moves a little with the font size, and is then another one; compare text if that bothers. */
+internal fun Locator.isAt(other: Locator?): Boolean {
     val here = locations.progression
     val there = other?.locations?.progression
     if (here == null || there == null) return false

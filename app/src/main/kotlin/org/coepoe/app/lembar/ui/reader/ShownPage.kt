@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.allViews
 import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.shared.ExperimentalReadiumApi
@@ -33,6 +35,16 @@ class ShownPage {
         val shown = navigator?.takeIf { anchors.isNotEmpty() && it.shownPages().any() } ?: return emptySet()
         val json = withTimeoutOrNull(PAGE_TIMEOUT_MS) { shown.evaluate(passedAnchors(anchors)) }
         return parseAnchors(json)
+    }
+
+    /** The paragraph at the top of the screen; null when the page does not answer. */
+    suspend fun firstText(): String? {
+        val shown = navigator?.takeIf { it.shownPages().any() } ?: return null
+        var text: String? = null
+        // Joined, not awaited: that would throw when the page closes in the meantime.
+        val job = shown.lifecycleScope.launch { text = shown.firstVisibleElementLocator()?.text?.highlight }
+        withTimeoutOrNull(PAGE_TIMEOUT_MS) { job.join() }
+        return text
     }
 }
 

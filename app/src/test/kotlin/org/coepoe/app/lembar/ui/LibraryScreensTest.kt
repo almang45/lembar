@@ -281,7 +281,7 @@ class LibraryScreensTest {
 
     @OptIn(InternalReadiumApi::class)
     @Test
-    fun `entry of the contents opens its chapter`() {
+    fun `entry of the contents and bookmark open their chapter`() {
         addBook()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click("Alpha")
@@ -301,6 +301,22 @@ class LibraryScreensTest {
             // The bars are gone; a tap on a page that has not loaded brings them back.
             compose.onRoot().performTouchInput { click(center) }
             awaitText("50% · Three")
+
+            compose.onNodeWithContentDescription("Add bookmark").performClick()
+            compose.waitUntilAtLeastOneExists(hasContentDescription("Remove bookmark"), TIMEOUT_MS)
+            click("Contents")
+            click("One")
+            compose.waitUntilDoesNotExist(hasText("Three"), TIMEOUT_MS)
+            compose.onRoot().performTouchInput { click(center) }
+            awaitText("0% · One")
+            click("Contents")
+            click("Bookmarks")
+            click("50%")
+            compose.waitUntilDoesNotExist(hasText("Bookmarks"), TIMEOUT_MS)
+            compose.onRoot().performTouchInput { click(center) }
+            awaitText("50% · Three")
+            compose.onNodeWithContentDescription("Remove bookmark").performClick()
+            compose.waitUntilAtLeastOneExists(hasContentDescription("Add bookmark"), TIMEOUT_MS)
         }
     }
 

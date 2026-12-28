@@ -10,8 +10,9 @@ import androidx.room3.RoomDatabase
         BookLocationEntity::class,
         SeriesEntity::class,
         ReadingProgressEntity::class,
+        BookmarkEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class LembarDatabase : RoomDatabase() {
@@ -24,6 +25,8 @@ abstract class LembarDatabase : RoomDatabase() {
     abstract fun bookLocationDao(): BookLocationDao
 
     abstract fun readingProgressDao(): ReadingProgressDao
+
+    abstract fun bookmarkDao(): BookmarkDao
 
     abstract fun libraryDao(): LibraryDao
 }

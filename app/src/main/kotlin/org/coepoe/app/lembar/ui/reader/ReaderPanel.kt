@@ -217,7 +217,7 @@ private fun SwitchRow(
 }
 
 @Composable
-private fun TwoChoices(
+internal fun TwoChoices(
     selected: Boolean,
     labels: List<Pair<Boolean, Int>>,
     enabled: Boolean = true,

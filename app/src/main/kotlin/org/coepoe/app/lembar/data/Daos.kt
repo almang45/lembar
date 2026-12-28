@@ -168,6 +168,18 @@ interface ReadingProgressDao {
 }
 
 @Dao
+interface BookmarkDao {
+    @Query("SELECT * FROM bookmark WHERE bookId = :bookId ORDER BY createdAt")
+    fun observe(bookId: String): Flow<List<BookmarkEntity>>
+
+    @Insert
+    suspend fun insert(bookmark: BookmarkEntity)
+
+    @Query("DELETE FROM bookmark WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
 interface BookLocationDao {
     @Query("SELECT uri FROM book_location WHERE bookId = :bookId")
     suspend fun urisOf(bookId: String): List<String>

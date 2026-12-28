@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,10 +61,11 @@ fun ReaderScreen(
     viewModel: ReaderViewModel = hiltViewModel(),
     settings: ReaderSettingsViewModel = hiltViewModel(),
     define: DefineViewModel = hiltViewModel(),
+    bookmarks: BookmarksViewModel = hiltViewModel(),
 ) {
     val shownSettings by settings.settings.collectAsStateWithLifecycle()
     ReaderColors(shownSettings?.typography?.theme) {
-        ReaderContent(onBack, onOpenSources, viewModel, settings, define, shownSettings)
+        ReaderContent(onBack, onOpenSources, viewModel, settings, define, bookmarks, shownSettings)
     }
 }
 
@@ -72,6 +76,7 @@ private fun ReaderContent(
     viewModel: ReaderViewModel,
     settings: ReaderSettingsViewModel,
     define: DefineViewModel,
+    bookmarks: BookmarksViewModel,
     shownSettings: ReaderSettings?,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -102,12 +107,13 @@ private fun ReaderContent(
                 onPageTurned = { chromeWanted = false },
                 onDefine = define::define,
             )
-            ReaderBars(chromeVisible, viewModel.title, onBack, ready, locator, page, onOpen = { sheet = it })
+            ReaderBars(chromeVisible, viewModel.title, onBack, ready, locator, bookmarks, page, onOpen = { sheet = it })
             if (ready != null && shownSettings != null) {
                 ReaderSheets(
                     open = sheet,
                     book = ready,
                     locator = locator,
+                    bookmarks = bookmarks,
                     page = page,
                     shownSettings = shownSettings,
                     settings = settings,
@@ -179,11 +185,14 @@ private fun BoxScope.ReaderBars(
     onBack: () -> Unit,
     book: ReaderState.Ready?,
     locator: Locator?,
+    bookmarks: BookmarksViewModel,
     page: ShownPage,
     onOpen: (OpenSheet) -> Unit,
 ) {
     AnimatedVisibility(visible, Modifier.align(Alignment.TopCenter)) {
-        LembarTopBar(title, onBack)
+        LembarTopBar(title, onBack) {
+            if (book != null) locator?.let { BookmarkButton(bookmarks, it, page) }
+        }
     }
     AnimatedVisibility(visible && book != null, Modifier.align(Alignment.BottomCenter)) {
         book?.let { ReaderBottomBar(it, locator, page, onOpen) }
@@ -195,6 +204,7 @@ private fun ReaderSheets(
     open: OpenSheet?,
     book: ReaderState.Ready,
     locator: Locator?,
+    bookmarks: BookmarksViewModel,
     page: ShownPage,
     shownSettings: ReaderSettings,
     settings: ReaderSettingsViewModel,
@@ -205,6 +215,7 @@ private fun ReaderSheets(
         OpenSheet.CONTENTS -> {
             ContentsSheet(
                 contents = book.contents,
+                bookmarks = bookmarks,
                 chapter = locator?.let { book.publication.chapterOf(it) },
                 page = page,
                 theme = shownSettings.typography.theme,
@@ -218,6 +229,32 @@ private fun ReaderSheets(
         }
 
         null -> {}
+    }
+}
+
+/** Adds a bookmark at [locator], or removes the one that is there. */
+@Composable
+private fun BookmarkButton(
+    viewModel: BookmarksViewModel,
+    locator: Locator,
+    page: ShownPage,
+) {
+    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val here = bookmarks.filter { it.locator.isAt(locator) }
+    IconButton(
+        onClick = {
+            if (here.isEmpty()) {
+                viewModel.add(locator, page::firstText)
+            } else {
+                here.forEach { viewModel.remove(it.id) }
+            }
+        },
+    ) {
+        if (here.isEmpty()) {
+            Icon(painterResource(R.drawable.ic_bookmark), stringResource(R.string.reader_bookmark_add))
+        } else {
+            Icon(painterResource(R.drawable.ic_bookmark_filled), stringResource(R.string.reader_bookmark_remove))
+        }
     }
 }
 

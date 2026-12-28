@@ -126,3 +126,24 @@ data class ReadingProgressEntity(
     val percent: Double,
     val updatedAt: Long,
 )
+
+@Entity(
+    tableName = "bookmark",
+    foreignKeys = [
+        ForeignKey(
+            entity = BookEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["bookId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("bookId")],
+)
+data class BookmarkEntity(
+    @PrimaryKey val id: String,
+    val bookId: String,
+    val locatorJson: String,
+    /** The text at the place; null when the page did not tell. */
+    val excerpt: String? = null,
+    val createdAt: Long,
+)
