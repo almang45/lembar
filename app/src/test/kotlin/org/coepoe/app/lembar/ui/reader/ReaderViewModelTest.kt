@@ -246,6 +246,7 @@ class ReaderViewModelTest {
             viewModel.onEntryChanged(TocPosition(2, 2, "Two"))
             viewModel.onPause()
             withTimeout(TIMEOUT_MS) { while (db.readingProgressDao().get("b1")?.tocNumber != 2) delay(10) }
+            assertEquals("Two", db.readingProgressDao().get("b1")?.tocTitle)
         }
 
     @Test

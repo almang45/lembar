@@ -1,5 +1,6 @@
 package org.coepoe.app.lembar.ui.home
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -28,10 +30,14 @@ import org.coepoe.app.lembar.ui.common.BookCard
 import org.coepoe.app.lembar.ui.common.LembarTopBar
 import org.coepoe.app.lembar.ui.common.ScanButton
 import org.coepoe.app.lembar.ui.common.ScanRefreshBox
+import org.coepoe.app.lembar.ui.common.newEntries
+import org.coepoe.app.lembar.ui.common.progress
+import org.coepoe.app.lembar.ui.reader.progressText
 
 @Composable
 fun HomeScreen(
-    onOpenBook: (id: String) -> Unit,
+    onRead: (BookListItem) -> Unit,
+    onOpenDetails: (id: String) -> Unit,
     onOpenSources: () -> Unit,
     bottomBar: @Composable () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
@@ -49,7 +55,7 @@ fun HomeScreen(
     ) { padding ->
         ScanRefreshBox(scanning, onScan = { viewModel.scan() }, Modifier.padding(padding)) {
             LazyColumn(Modifier.fillMaxSize()) {
-                state?.let { shelves(it, onOpenBook, onOpenSources) }
+                state?.let { shelves(it, onRead, onOpenDetails, onOpenSources) }
             }
         }
     }
@@ -57,10 +63,11 @@ fun HomeScreen(
 
 private fun LazyListScope.shelves(
     state: HomeState,
-    onOpenBook: (id: String) -> Unit,
+    onRead: (BookListItem) -> Unit,
+    onOpenDetails: (id: String) -> Unit,
     onOpenSources: () -> Unit,
 ) {
-    // Every book is in the second list, so when it is empty the library is too.
+    // Every book is in the last list, so when it is empty the library is too.
     if (state.recentlyAdded.isEmpty()) {
         item {
             Column(Modifier.padding(16.dp)) {
@@ -72,26 +79,45 @@ private fun LazyListScope.shelves(
         }
         return
     }
-    if (state.continueReading.isNotEmpty()) {
-        item { Shelf(stringResource(R.string.home_continue_reading), state.continueReading, onOpenBook) }
+    shelf(R.string.home_continue_reading, state.continueReading) { book ->
+        val percent = LocalResources.current.progressText(book.progress)
+        BookCard(
+            book,
+            onOpen = { onRead(book) },
+            modifier = Modifier.width(176.dp),
+            openLabel = R.string.read,
+            details = listOfNotNull(percent, book.tocTitle),
+        )
     }
-    item { Shelf(stringResource(R.string.home_recently_added), state.recentlyAdded, onOpenBook) }
+    shelf(R.string.home_new_chapters, state.newChapters) { book ->
+        BookCard(
+            book,
+            onOpen = { onRead(book) },
+            modifier = Modifier.width(128.dp),
+            openLabel = R.string.read,
+            badge = book.newEntries?.let { stringResource(R.string.home_new, it) },
+        )
+    }
+    shelf(R.string.home_recently_added, state.recentlyAdded) { book ->
+        BookCard(book, onOpenDetails, Modifier.width(128.dp))
+    }
 }
 
-@Composable
-private fun Shelf(
-    title: String,
+/** Nothing without [books]. */
+private fun LazyListScope.shelf(
+    @StringRes title: Int,
     books: List<BookListItem>,
-    onOpenBook: (id: String) -> Unit,
+    card: @Composable (BookListItem) -> Unit,
 ) {
-    Column {
+    if (books.isEmpty()) return
+    item(key = title) {
         Text(
-            text = title,
+            text = stringResource(title),
             modifier = Modifier.padding(16.dp).semantics { heading() },
             style = MaterialTheme.typography.titleLarge,
         )
         LazyRow(contentPadding = PaddingValues(horizontal = 8.dp)) {
-            items(books, key = { it.id }) { BookCard(it, onOpenBook, Modifier.width(128.dp)) }
+            items(books, key = { it.id }) { card(it) }
         }
     }
 }

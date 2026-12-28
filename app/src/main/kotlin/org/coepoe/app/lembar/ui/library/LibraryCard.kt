@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -33,10 +32,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.coepoe.app.lembar.R
-import org.coepoe.app.lembar.cover.BookCover
 import org.coepoe.app.lembar.data.BookFormat
 import org.coepoe.app.lembar.data.BookListItem
 import org.coepoe.app.lembar.data.BookStatus
+import org.coepoe.app.lembar.ui.common.BadgedCover
 import org.coepoe.app.lembar.ui.common.bookProgressDescription
 import org.coepoe.app.lembar.ui.common.bookProgressText
 import org.coepoe.app.lembar.ui.common.entriesLeft
@@ -60,18 +59,12 @@ internal fun LibraryCard(
             .clickable(onClickLabel = stringResource(book.openLabel())) { actions.onOpen(book) }
             .padding(8.dp),
     ) {
-        Box {
-            // No description: the title is read right after it.
-            BookCover(book.coverPath, contentDescription = null, Modifier.fillMaxWidth())
+        BadgedCover(
+            book.coverPath,
+            badge = book.entriesLeft?.let { stringResource(R.string.library_left, it) },
             // Read out with the progress.
-            book.entriesLeft?.let {
-                Badge(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).clearAndSetSemantics {},
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ) { Text(stringResource(R.string.library_left, it)) }
-            }
-        }
+            modifier = Modifier.clearAndSetSemantics {},
+        )
         Text(
             text = book.title,
             modifier = Modifier.padding(vertical = 4.dp),

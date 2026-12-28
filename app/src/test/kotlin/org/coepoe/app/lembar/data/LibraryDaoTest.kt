@@ -113,6 +113,17 @@ class LibraryDaoTest {
         }
 
     @Test
+    fun `finished book has no new chapters and stays finished when it is opened`() =
+        runBlocking {
+            insert("novel") { copy(status = BookStatus.READING, lastOpenedAt = 1, tocCount = 3, tocCountOpened = 1) }
+            assertEquals(listOf("novel"), dao.observeNewChapters(20).first().map { it.title })
+            db.bookDao().setFinished("novel", true)
+            assertEquals(emptyList<BookListItem>(), dao.observeNewChapters(20).first())
+            db.bookDao().setOpened("novel", time = 2, tocCount = 3)
+            assertEquals(BookStatus.FINISHED, db.bookDao().get("novel")?.status)
+        }
+
+    @Test
     fun `series order takes numbers first, then titles the way people read them`() =
         runBlocking {
             listOf("Ch 11", "Ch 2", "Ch 1").forEach { insert(it) { copy(seriesId = "s") } }

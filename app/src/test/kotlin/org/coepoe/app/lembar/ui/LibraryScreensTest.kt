@@ -184,6 +184,37 @@ class LibraryScreensTest : AppScreens() {
         }
     }
 
+    @OptIn(InternalReadiumApi::class)
+    @Test
+    fun `home continues a book where it was left`() {
+        addBook()
+        val json = """{"href":"chapter_00003.xhtml","type":"application/xhtml+xml"}"""
+        withDatabase { db ->
+            db.bookDao().setOpened("b1", time = 1, tocCount = 1)
+            val book = checkNotNull(db.bookDao().get("b1"))
+            db.bookDao().update(book.copy(title = "Beta", tocCount = 2))
+            db.readingProgressDao().upsert(
+                ReadingProgressEntity("b1", json, percent = 0.5, updatedAt = 1, tocNumber = 1, tocTitle = "Chapter 7"),
+            )
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            listOf("Continue reading", "50%", "New chapters", "1 new", "Recently added").forEach(::awaitText)
+            click("Chapter 7")
+            compose.waitUntil(TIMEOUT_MS) {
+                var current: Int? = null
+                scenario.onActivity { activity ->
+                    val views = activity.window.decorView.allViews
+                    current = views.filterIsInstance<R2ViewPager>().firstOrNull()?.currentItem
+                }
+                current == 2
+            }
+            clickIcon("Back")
+            awaitText("Continue reading")
+            // It has been opened since.
+            compose.waitUntilDoesNotExist(hasText("New chapters"), TIMEOUT_MS)
+        }
+    }
+
     @Test
     fun `settings lead to the folders and back leads home`() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -466,9 +497,8 @@ class LibraryScreensTest : AppScreens() {
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitText("Alpha")
-            // Also under Continue reading by now.
+            // Under Continue reading by now, which leads to the page.
             compose.onAllNodesWithText("Alpha").onFirst().performClick()
-            click("Read")
             scenario.awaitReader(scroll = false, chapter = 2)
             // The page has not loaded: Readium must not skip it for a tap on the edge, which a swipe is to it as well,
             // nor must the swipe between scrolling chapters.

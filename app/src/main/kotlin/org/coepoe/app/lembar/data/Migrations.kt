@@ -36,5 +36,15 @@ internal val MIGRATION_2_3 =
         }
     }
 
+internal val MIGRATION_3_4 =
+    object : Migration(3, 4) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("ALTER TABLE `book` ADD COLUMN `tocCountOpened` INTEGER")
+            connection.execSQL("ALTER TABLE `book` ADD COLUMN `updatedAt` INTEGER")
+            connection.execSQL("ALTER TABLE `reading_progress` ADD COLUMN `tocTitle` TEXT")
+        }
+    }
+
 /** One for every version of the schema. */
-internal fun RoomDatabase.Builder<LembarDatabase>.addLembarMigrations() = addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+internal fun RoomDatabase.Builder<LembarDatabase>.addLembarMigrations() =
+    addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)

@@ -25,6 +25,9 @@
     <string name="series_numbered">%1$s #%2$s</string>
     <string name="home_title">Home</string>
     <string name="home_continue_reading">Continue reading</string>
+    <string name="home_new_chapters">New chapters</string>
+    <!-- "new" is the same for every number. -->
+    <string name="home_new" tools:ignore="PluralsCandidate">%1$d new</string>
     <string name="home_recently_added">Recently added</string>
     <string name="home_choose_folders">Choose folders</string>
     <string name="library_title">Library</string>

@@ -102,10 +102,14 @@ interface BookDao {
     @Update
     suspend fun update(book: BookEntity)
 
-    /** Leaves the other columns alone, so it cannot undo an edit or a running scan. */
+    /**
+     * Leaves the other columns alone, so it cannot undo an edit or a running scan. A finished book with new chapters
+     * is being read again.
+     */
     @Query(
-        "UPDATE book SET lastOpenedAt = :time, tocCount = :tocCount, " +
-            "status = CASE status WHEN 'UNREAD' THEN 'READING' ELSE status END WHERE id = :id",
+        "UPDATE book SET lastOpenedAt = :time, tocCount = :tocCount, tocCountOpened = :tocCount, " +
+            "status = CASE WHEN status = 'UNREAD' OR (status = 'FINISHED' AND :tocCount > tocCountOpened) " +
+            "THEN 'READING' ELSE status END WHERE id = :id",
     )
     suspend fun setOpened(
         id: String,
@@ -113,10 +117,14 @@ interface BookDao {
         tocCount: Int,
     )
 
-    /** Without [finished], the book goes back to what it was: being read once it has been opened. */
+    /**
+     * A finished book has no new chapters until it gets more. Without [finished], it goes back to what it was: being
+     * read once it has been opened.
+     */
     @Query(
         "UPDATE book SET status = CASE WHEN :finished THEN 'FINISHED' " +
-            "WHEN lastOpenedAt IS NULL THEN 'UNREAD' ELSE 'READING' END WHERE id = :id",
+            "WHEN lastOpenedAt IS NULL THEN 'UNREAD' ELSE 'READING' END, " +
+            "tocCountOpened = CASE WHEN :finished THEN tocCount ELSE tocCountOpened END WHERE id = :id",
     )
     suspend fun setFinished(
         id: String,
@@ -140,6 +148,8 @@ interface BookDao {
             return book.id
         }
         val metadata = if (existing.metadataLocked) existing else book
+        // Not for every changed file: the first count, or a file written again, brings nothing to read.
+        val grown = existing.tocCount != null && book.tocCount != null && book.tocCount > existing.tocCount
         update(
             book.copy(
                 id = existing.id,
@@ -159,6 +169,8 @@ interface BookDao {
                 status = existing.status,
                 addedAt = existing.addedAt,
                 lastOpenedAt = existing.lastOpenedAt,
+                tocCountOpened = existing.tocCountOpened,
+                updatedAt = if (grown) book.addedAt else existing.updatedAt,
             ),
         )
         return existing.id

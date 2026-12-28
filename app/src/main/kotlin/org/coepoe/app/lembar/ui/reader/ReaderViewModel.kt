@@ -62,6 +62,12 @@ private class OpenBook(
     fun isReplaced(now: FileStamp?) = stamp != null && now != null && now != stamp
 }
 
+/** What is stored about a [TocPosition]; the number of entries is that of the book. */
+private data class CurrentEntry(
+    val number: Int,
+    val title: String?,
+)
+
 /**
  * Holds the open book across a rotation and stores where the reader is. After process death, or when the file has
  * been replaced, the book is opened again at that place.
@@ -97,11 +103,10 @@ class ReaderViewModel
         /** Where the pages have to go. Not replayed, as new pages start at [locator], which is there already. */
         val jumps: SharedFlow<Locator> = _jumps.asSharedFlow()
 
-        /** The number of the entry being read. */
-        private val tocNumber = MutableStateFlow<Int?>(null)
+        private val currentEntry = MutableStateFlow<CurrentEntry?>(null)
 
         @Volatile
-        private var saved: Pair<Locator?, Int?> = null to null
+        private var saved: Pair<Locator?, CurrentEntry?> = null to null
 
         private val resumes = Channel<Unit>(Channel.CONFLATED)
 
@@ -110,7 +115,7 @@ class ReaderViewModel
             // EpubOpener asks for IO.
             viewModelScope.launch(Dispatchers.IO) { hold() }
             viewModelScope.launch {
-                combine(_locator, tocNumber, ::Pair).collectLatest {
+                combine(_locator, currentEntry, ::Pair).collectLatest {
                     delay(SAVE_DELAY_MS)
                     save()
                 }
@@ -124,7 +129,7 @@ class ReaderViewModel
 
         /** Null before the first entry. */
         internal fun onEntryChanged(entry: TocPosition?) {
-            tocNumber.value = entry?.number
+            currentEntry.value = entry?.let { CurrentEntry(it.number, it.title) }
         }
 
         /** Goes to a place in the book, or about as far into it when its chapter is gone. */
@@ -156,8 +161,8 @@ class ReaderViewModel
         private suspend fun hold() {
             val stored = orNull("restoring the position") { progress.get(route.id) }
             val storedLocator = stored?.locatorJson?.let(::parseLocator)
-            tocNumber.value = stored?.tocNumber
-            saved = storedLocator to stored?.tocNumber
+            currentEntry.value = stored?.tocNumber?.let { CurrentEntry(it, stored.tocTitle) }
+            saved = storedLocator to currentEntry.value
             _locator.value = storedLocator
             while (true) {
                 val book = open()
@@ -210,7 +215,7 @@ class ReaderViewModel
 
         private suspend fun save() {
             val locator = _locator.value
-            val current = locator to tocNumber.value
+            val current = locator to currentEntry.value
             if (locator == null || current == saved) return
             orNull("saving the position") {
                 progress.upsert(
@@ -219,7 +224,8 @@ class ReaderViewModel
                         locatorJson = locator.toJSON().toString(),
                         percent = locator.locations.totalProgression ?: 0.0,
                         updatedAt = System.currentTimeMillis(),
-                        tocNumber = current.second,
+                        tocNumber = current.second?.number,
+                        tocTitle = current.second?.title,
                     ),
                 )
                 saved = current
