@@ -82,7 +82,7 @@ class ReaderViewModel
         val title: String = route.title
 
         // Only once: after process death the reader is somewhere else, and has been stored.
-        private val start = route.locatorJson.takeIf { savedState.get<Boolean>(STARTED) == null }
+        private var start = route.locatorJson.takeIf { savedState.get<Boolean>(STARTED) == null }?.let(::parseLocator)
 
         private val _state = MutableStateFlow<ReaderState>(ReaderState.Opening)
         val state: StateFlow<ReaderState> = _state.asStateFlow()
@@ -158,7 +158,7 @@ class ReaderViewModel
             val storedLocator = stored?.locatorJson?.let(::parseLocator)
             tocNumber.value = stored?.tocNumber
             saved = storedLocator to stored?.tocNumber
-            _locator.value = start?.let(::parseLocator) ?: storedLocator
+            _locator.value = storedLocator
             while (true) {
                 val book = open()
                 if (book == null) {
@@ -181,7 +181,11 @@ class ReaderViewModel
                 orNull("marking the book as opened") {
                     books.setOpened(route.id, System.currentTimeMillis(), contents.count { it.locator != null })
                 }
-                _locator.value = _locator.value?.let { book.publication.closestTo(it) }
+                // Not before the book is open: a place it never showed must not replace the stored one.
+                _locator.value =
+                    start?.let { book.publication.closestTo(it) }
+                        ?: _locator.value?.let { book.publication.closestTo(it) }
+                start = null
                 _state.value = ReaderState.Ready(book.publication, contents)
                 do {
                     resumes.receive()

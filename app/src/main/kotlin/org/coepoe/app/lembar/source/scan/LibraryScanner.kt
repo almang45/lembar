@@ -164,6 +164,10 @@ class LibraryScanner
                 db.withWriteTransaction {
                     val replaced = db.bookLocationDao().forUri(source.id, file.uri)?.let { db.bookDao().get(it.bookId) }
                     val existing = db.bookDao().findByIdentity(book.identity)
+                    // Its book was deleted while this scan was running.
+                    if (file.uri in db.bookLocationDao().ignoredUris(source.id)) {
+                        return@withWriteTransaction setOfNotNull(book.coverPath) - setOfNotNull(existing?.coverPath)
+                    }
                     val locked = existing?.metadataLocked == true
                     // A locked book keeps its series, so do not create one that would stay empty.
                     val seriesId =

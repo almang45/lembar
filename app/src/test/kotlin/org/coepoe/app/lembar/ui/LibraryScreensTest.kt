@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -26,6 +27,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
@@ -522,6 +525,28 @@ class LibraryScreensTest : AppScreens() {
                 .onNodeWithText("Authors")
                 .assertTextContains(authors)
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(10)))
+        }
+    }
+
+    @Test
+    fun `filter and scroll position survive the bookmarks tab`() {
+        withDatabase { db ->
+            (listOf("Beta") + (10..69).map { "Alpha $it" }).forEach {
+                db.bookDao().insert(BookEntity(it, it, BookType.NOVEL, BookFormat.EPUB, it, addedAt = 1))
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Library")
+            awaitText("Alpha 10")
+            compose.onNodeWithText("Search title, author or series").performTextInput("alp")
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Alpha 69"))
+            click("Bookmarks")
+            awaitText("No bookmarks yet.")
+            click("Reading")
+            awaitText("Alpha 69")
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+            awaitText("Alpha 10")
+            compose.onNodeWithText("Beta").assertDoesNotExist()
         }
     }
 }

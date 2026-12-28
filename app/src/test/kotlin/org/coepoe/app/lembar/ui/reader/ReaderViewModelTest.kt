@@ -414,6 +414,23 @@ class ReaderViewModelTest {
             assertEquals(position, viewModel.locator.value)
         }
 
+    @Test
+    fun `bookmark of a book that cannot open keeps the position`() =
+        runBlocking {
+            insertBook(REVOKED.toString())
+            val stored = locator("chapter_00002.xhtml", totalProgression = 0.8)
+            db.readingProgressDao().upsert(
+                ReadingProgressEntity("b1", stored.toJSON().toString(), percent = 0.8, updatedAt = 1, tocNumber = 2),
+            )
+            val bookmark = locator("chapter_00001.xhtml", totalProgression = 0.1)
+            val route = mapOf("id" to "b1", "title" to "Judul", "locatorJson" to bookmark.toJSON().toString())
+            val viewModel = viewModel(savedState = SavedStateHandle(route))
+            assertEquals(ReaderState.Failed, viewModel.opened())
+            viewModel.onPause()
+            delay(1_000)
+            assertEquals(0.8, db.readingProgressDao().get("b1")?.percent)
+        }
+
     private companion object {
         const val FILES = "content://org.example.files"
         val REVOKED = "content://org.example.documents/document/revoked".toUri()

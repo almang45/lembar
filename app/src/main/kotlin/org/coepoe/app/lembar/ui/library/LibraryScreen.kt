@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -67,6 +68,8 @@ fun LibraryScreen(
     val snackbar = remember { SnackbarHostState() }
     var asGrid by rememberSaveable { mutableStateOf(true) }
     var showBookmarks by rememberSaveable { mutableStateOf(false) }
+    // Keeps the filter and the scroll position of the tab that is not shown.
+    val tabs = rememberSaveableStateHolder()
 
     ShowMessage(message, snackbar, onShown = { viewModel.messageShown() })
     Scaffold(
@@ -93,10 +96,12 @@ fun LibraryScreen(
                     )
                 }
             }
-            if (showBookmarks) {
-                LibraryBookmarks(onOpen = { book, at -> onRead(book.bookId, book.title, at.toJSON().toString()) })
-            } else {
-                Reading(viewModel, scanning, asGrid, onRead = { onRead(it.id, it.title, null) }, onOpenDetails)
+            tabs.SaveableStateProvider(showBookmarks) {
+                if (showBookmarks) {
+                    LibraryBookmarks(onOpen = { book, at -> onRead(book.bookId, book.title, at.toJSON().toString()) })
+                } else {
+                    Reading(viewModel, scanning, asGrid, onRead = { onRead(it.id, it.title, null) }, onOpenDetails)
+                }
             }
         }
     }

@@ -571,4 +571,22 @@ class LibraryScannerTest {
         runBlocking { db.sourceDao().setLastScanAt(sourceId, System.currentTimeMillis() - 16 * 60 * 1000) }
         assertEquals(ScanReport(stored = 1), scan(staleOnly = true))
     }
+
+    @Test
+    fun `deleted during a scan stays deleted`() {
+        write("a.epub", novel("a"))
+        write("b.epub", novel("b"))
+        scan()
+        runBlocking {
+            locations().forEach { db.bookLocationDao().upsert(it.copy(size = null, lastModified = null)) }
+            val id = book("epub:b").id
+            scanner.scan(staleOnly = false) { done, _ ->
+                if (done == 0) runBlocking { BookEditor(app, db, CoverStore(app)).delete(id) }
+            }
+        }
+        val after = books().map { it.title }
+        assertEquals("covers", 1, File(app.filesDir, "thumbs").list()?.size)
+        scan()
+        assertEquals("then ${books().map { it.title }} with ${locations().size} locations", listOf("Title a"), after)
+    }
 }
