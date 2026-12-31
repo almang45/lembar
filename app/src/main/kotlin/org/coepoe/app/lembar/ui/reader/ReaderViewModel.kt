@@ -133,17 +133,14 @@ class ReaderViewModel
             }
         }
 
-        /** Pages also report a new [locator] when they load or are laid out again; [touched] is since then. */
+        /** Pages also report a new [locator] when they load or are laid out again; the reader has not [moved] then. */
         fun onLocatorChanged(
             locator: Locator,
-            touched: Boolean,
+            moved: Boolean,
         ) {
             // A late report from a navigator whose file was replaced must not undo the restored position.
             if (_state.value !is ReaderState.Ready) return
-            val last = _locator.value
-            // Another chapter never comes by itself, but the button for it is no touch of the page.
-            val moved = if (touched) locator != last else locator.href != last?.href
-            if (last != null && moved) isFallback = false
+            if (moved) isFallback = false
             _locator.value = locator
             if (!isFallback) place.value = locator
         }
@@ -159,9 +156,11 @@ class ReaderViewModel
             viewModelScope.launch {
                 val closest = publication.closestTo(target) ?: return@launch
                 // Not only when the page reports it: the reader may close, or rotate, before that has loaded.
-                isFallback = false
+                isFallback = closest != target
+                // That of the place before, and the pages only tell the one of the nearest place.
+                if (isFallback) currentEntry.value = null
                 _locator.value = closest
-                place.value = closest
+                place.value = target
                 _jumps.emit(closest)
             }
         }
@@ -211,10 +210,12 @@ class ReaderViewModel
                     books.setOpened(route.id, System.currentTimeMillis(), contents.count { it.locator != null })
                 }
                 // Not before the book is open: a place it never showed must not replace the stored one.
-                start?.let { book.publication.closestTo(it) }?.let { place.value = it }
+                val asked = start?.takeIf { book.publication.closestTo(it) != null }
                 start = null
+                if (asked != null) place.value = asked
                 val closest = place.value?.let { book.publication.closestTo(it) }
                 isFallback = closest != place.value
+                if (isFallback && asked != null) currentEntry.value = null
                 _locator.value = closest
                 _state.value = ReaderState.Ready(book.publication, contents)
                 do {

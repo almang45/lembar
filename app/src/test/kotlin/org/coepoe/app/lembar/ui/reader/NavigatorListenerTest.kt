@@ -19,7 +19,7 @@ class NavigatorListenerTest {
     @Test
     fun `only losing the file itself ends reading`() {
         var accessLost = 0
-        val listener = NavigatorListener(ShownPage(), onAccessLost = { accessLost++ }, onLocatorChanged = {})
+        val listener = NavigatorListener(ShownPage(), onAccessLost = { accessLost++ }, onLocatorChanged = { _, _ -> })
         val href = checkNotNull(Url("chapter.xhtml"))
 
         listener.onResourceLoadFailed(href, ReadError.Decoding("damaged"))
@@ -32,33 +32,98 @@ class NavigatorListenerTest {
         assertEquals(2, accessLost)
     }
 
+    private val reported = mutableListOf<Pair<Locator, Boolean>>()
+    private val page = ShownPage()
+    private val listener =
+        NavigatorListener(page, onAccessLost = {}, onLocatorChanged = { to, moved -> reported += to to moved })
+
+    private fun at(
+        chapter: Int,
+        progression: Double,
+    ) = Locator(
+        checkNotNull(Url("chapter_$chapter.xhtml")),
+        MediaType.XHTML,
+        locations = Locator.Locations(progression = progression),
+    )
+
+    private fun fail(chapter: Int) =
+        listener.onResourceLoadFailed(
+            at(chapter, 0.0).href,
+            ReadError.Access(ContentResolverError.IO(IOException("busy"))),
+        )
+
+    /** The flow of locators and the listener both tell. Returns what is new, and whether that is a move. */
+    private fun settle(locator: Locator): List<Pair<Locator, Boolean>> {
+        reported.clear()
+        listener.report(locator)
+        listener.onPageChanged(0, 1, locator)
+        return reported.distinctBy { it.first }
+    }
+
     @Test
-    fun `chapter that failed to load does not report its error page as the place`() {
-        val reported = mutableListOf<Locator>()
-        val listener = NavigatorListener(ShownPage(), onAccessLost = {}, onLocatorChanged = { reported += it })
-        val failed = checkNotNull(Url("chapter_00002.xhtml"))
-        val other = checkNotNull(Url("chapter_00003.xhtml"))
+    fun `error page of a chapter is not a place, wherever it is scrolled to`() {
+        listener.report(at(1, 0.7))
+        fail(1)
+        fail(2)
+        for (progression in listOf(0.0, 1.0)) {
+            assertEquals(emptyList<Any>(), settle(at(1, progression)))
+            assertEquals(emptyList<Any>(), settle(at(2, progression)))
+        }
+        assertEquals("no other entry", 0, page.settled)
+        assertEquals("for the focus", 4, listener.rested)
+        assertEquals(listOf(at(3, 0.0) to true), settle(at(3, 0.0)))
+    }
 
-        fun at(
-            href: Url,
-            progression: Double,
-        ) = Locator(href, MediaType.XHTML, locations = Locator.Locations(progression = progression))
+    @Test
+    fun `chapter that loads after a failure counts again, also at its start`() {
+        listener.report(at(1, 0.7))
+        fail(2)
+        settle(at(2, 0.0))
+        listener.onChapterLoads(at(2, 0.0).href)
+        assertEquals(listOf(at(2, 0.0) to true), settle(at(2, 0.0)))
+        assertEquals(1, page.settled)
+    }
 
-        listener.onResourceLoadFailed(failed, ReadError.Access(ContentResolverError.IO(IOException("busy"))))
-        listener.onPageChanged(0, 1, at(failed, 0.0))
-        listener.report(at(failed, 0.0))
-        assertEquals(emptyList<Locator>(), reported)
+    @Test
+    fun `chapter before one that failed counts at once`() {
+        listener.report(at(1, 0.7))
+        fail(2)
+        settle(at(2, 0.0))
+        assertEquals(listOf(at(1, 0.0)), settle(at(1, 0.0)).map { it.first })
+    }
 
-        // Another chapter, and the same one once it has loaded.
-        val places = listOf(at(other, 0.0), at(failed, 0.4), at(failed, 0.0))
-        places.forEach(listener::report)
-        assertEquals(places, reported)
+    @Test
+    fun `chapter laid out again after a failure keeps the place until the reader moves`() {
+        listener.report(at(1, 0.7))
+        fail(1)
+        settle(at(1, 0.0))
+        // Readium goes to where the error page was.
+        listener.onChapterLoads(at(1, 0.0).href)
+        assertEquals(emptyList<Any>(), settle(at(1, 0.0)))
+        // A tap for the bars does not move it.
+        page.touched = true
+        assertEquals(emptyList<Any>(), settle(at(1, 0.0)))
+    }
+
+    @Test
+    fun `first place after a load or a jump is not a move, whatever was touched`() {
+        listener.report(at(1, 0.7))
+        page.touched = true
+        assertEquals(listOf(at(1, 0.66) to false), settle(at(1, 0.66)))
+        assertEquals("only the bars", listOf(at(1, 0.66) to false), settle(at(1, 0.66)))
+        assertEquals(listOf(at(1, 0.8) to true), settle(at(1, 0.8)))
+
+        listener.onJump(at(4, 0.2))
+        assertEquals(listOf(at(4, 0.25) to false), settle(at(4, 0.25)))
+        page.touched = false
+        assertEquals("laid out again", listOf(at(4, 0.3) to false), settle(at(4, 0.3)))
+        assertEquals("the button", listOf(at(5, 0.0) to true), settle(at(5, 0.0)))
     }
 
     @Test
     fun `only links to the web are offered`() {
         val page = ShownPage()
-        val listener = NavigatorListener(page, onAccessLost = {}, onLocatorChanged = {})
+        val listener = NavigatorListener(page, onAccessLost = {}, onLocatorChanged = { _, _ -> })
 
         fun offered(url: String): String? {
             listener.onExternalLinkActivated(checkNotNull(AbsoluteUrl(url)))

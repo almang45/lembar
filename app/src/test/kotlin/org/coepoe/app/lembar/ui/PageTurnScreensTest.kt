@@ -7,6 +7,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.webkit.ValueCallback
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -15,12 +17,18 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.core.net.toUri
 import androidx.core.view.allViews
 import androidx.test.core.app.ActivityScenario
 import org.coepoe.app.lembar.MainActivity
+import org.coepoe.app.lembar.data.ReadingProgressEntity
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.readium.r2.navigator.pager.R2ViewPager
@@ -35,6 +43,7 @@ import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.io.IOException
 import java.time.Duration
 import kotlin.concurrent.thread
 
@@ -42,6 +51,8 @@ import kotlin.concurrent.thread
 private const val LAST_SCREEN = 800
 
 private const val CHAPTER_WIDTH = 1_200
+
+private const val SCREEN = 100
 
 /** Every scroll by a screen is past its end, and a jump into it moves it. */
 @Implements(WebView::class)
@@ -61,6 +72,23 @@ class OneScreenWebView : LaidOutWebView() {
         if ("scrollBy" in script) callback?.onReceiveValue("false")
         val place = Regex("""scrollToPosition\("(.+)"\)""").find(script) ?: return
         view.scrollTo(0, minOf((place.groupValues[1].toDouble() * PAGE_HEIGHT).toInt(), LAST_SCREEN))
+    }
+}
+
+/** Room for several screens in a chapter. */
+@Implements(WebView::class)
+class ManyScreensWebView : LaidOutWebView() {
+    @RealObject
+    private lateinit var view: WebView
+
+    @Implementation
+    override fun evaluateJavascript(
+        script: String,
+        callback: ValueCallback<String>?,
+    ) {
+        if ("scrollBy" !in script) return
+        view.scrollTo(0, view.scrollY + SCREEN)
+        callback?.onReceiveValue("true")
     }
 }
 
@@ -332,6 +360,132 @@ class PageTurnScreensTest : AppScreens() {
             clickIcon("Previous chapter")
             assertEquals(0, scenario.chapterAfterTurn())
             assertEquals("a button is a jump", "chapter_00001.xhtml" to 0.0, savedPlace())
+        }
+    }
+
+    /** Opens a book whose stored chapter is missing, does [move], and returns the place that is stored then. */
+    private fun placeAfter(move: ActivityScenario<MainActivity>.() -> Unit): Pair<String, Double> {
+        addBook()
+        val stored =
+            """{"href":"gone.xhtml","type":"application/xhtml+xml","locations":{"progression":0.4,"totalProgression":0}}"""
+        val progress = ReadingProgressEntity("b1", stored, percent = 0.0, updatedAt = 1)
+        withDatabase { it.readingProgressDao().upsert(progress) }
+        return ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click("Alpha")
+            click("Read")
+            scenario.awaitPages()
+            scenario.loadPages()
+            scenario.move()
+            scenario.chapterAfterTurn()
+            savedPlace()
+        }
+    }
+
+    private fun ActivityScenario<MainActivity>.awaitPages() =
+        compose.waitUntil(TIMEOUT_MS) {
+            var found = false
+            onActivity { activity ->
+                val views = activity.window.decorView.allViews
+                found = views.any { it is WebView }
+            }
+            found
+        }
+
+    private fun ActivityScenario<MainActivity>.scrollPage() =
+        onActivity { activity ->
+            val page =
+                activity.window.decorView.allViews
+                    .filterIsInstance<WebView>()
+                    .first()
+            page.scrollBy(0, SCREEN)
+        }
+
+    @Config(shadows = [ManyScreensWebView::class])
+    @Test
+    fun `page that moves by itself keeps the place in a missing chapter`() =
+        assertEquals("gone.xhtml" to 0.4, placeAfter { scrollPage() })
+
+    @Config(shadows = [ManyScreensWebView::class])
+    @Test
+    fun `turn of a page, as by a key, counts as a move`() =
+        // From the script of the page, so that no finger is on the screen.
+        assertEquals("chapter_00001.xhtml" to 0.1, placeAfter { tap(390) })
+
+    @Config(shadows = [ManyScreensWebView::class])
+    @Test
+    fun `finger counts as a move`() =
+        assertEquals(
+            "chapter_00001.xhtml" to 0.1,
+            placeAfter {
+                compose.onRoot().performTouchInput { down(center) }
+                scrollPage()
+            },
+        )
+
+    @Config(shadows = [ManyScreensWebView::class])
+    @Test
+    fun `mouse wheel counts as a move`() =
+        assertEquals(
+            "chapter_00001.xhtml" to 0.1,
+            placeAfter {
+                compose.onRoot().performMouseInput {
+                    moveTo(center)
+                    scroll(1f)
+                }
+                scrollPage()
+            },
+        )
+
+    /** Asks for the chapter like a web view, which Robolectric does not do. */
+    private fun ActivityScenario<MainActivity>.failToRead(chapter: String) {
+        var response: WebResourceResponse? = null
+        onActivity { activity ->
+            val views = activity.window.decorView.allViews
+            val page = views.filterIsInstance<WebView>().first { it.url.orEmpty().endsWith(chapter) }
+            val request =
+                object : WebResourceRequest {
+                    override fun getUrl() = checkNotNull(page.url).toUri()
+
+                    override fun isForMainFrame() = true
+
+                    override fun isRedirect() = false
+
+                    override fun hasGesture() = false
+
+                    override fun getMethod() = "GET"
+
+                    override fun getRequestHeaders() = emptyMap<String, String>()
+                }
+            response = page.webViewClient.shouldInterceptRequest(page, request)
+        }
+        // Readium cannot serve its error page either.
+        assertThrows(IOException::class.java) { checkNotNull(response).data.use { it.readBytes() } }
+    }
+
+    @Config(shadows = [OneScreenWebView::class])
+    @Test
+    fun `chapter that failed is a place again once it has been loaded anew`() {
+        // More than a chapter may have.
+        addBook(padding = mapOf("chapter_00002.xhtml" to 17 * 1024 * 1024))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun go(button: String) {
+                scenario.loadPages()
+                clickIcon(button)
+                scenario.chapterAfterTurn()
+                scenario.loadPages()
+            }
+            click("Alpha")
+            click("Read")
+            scenario.awaitPages()
+            scenario.loadPages()
+            scenario.failToRead("chapter_00002.xhtml")
+            go("Next chapter")
+            assertEquals("chapter_00001.xhtml" to 0.0, savedPlace())
+            // Far enough for Readium to drop the page.
+            repeat(2) { go("Next chapter") }
+            assertEquals("chapter_00004.xhtml" to 0.0, savedPlace())
+            repeat(2) { go("Previous chapter") }
+            assertEquals("chapter_00002.xhtml" to 0.0, savedPlace())
         }
     }
 
