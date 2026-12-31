@@ -1,9 +1,11 @@
 package org.coepoe.app.lembar.ui.reader
 
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -25,8 +27,10 @@ internal fun Uri.isWebLink() =
 
 /**
  * Drops the links out of the book that the reader did not tap, as Readium does not tell them apart. The rest goes to
- * [readium]: all that its own clients override, to be compared on an update.
+ * [readium]: all that its own clients change, to be compared on an update.
+ * Lint takes the call of the super constructor for a client without onRenderProcessGone.
  */
+@SuppressLint("MissingOnRenderProcessGone")
 internal class TappedLinksClient(
     private val readium: WebViewClient,
 ) : WebViewClient() {
@@ -47,6 +51,11 @@ internal class TappedLinksClient(
         view: WebView,
         url: String?,
     ) = readium.onPageFinished(view, url)
+
+    override fun onRenderProcessGone(
+        view: WebView,
+        detail: RenderProcessGoneDetail,
+    ) = readium.onRenderProcessGone(view, detail)
 }
 
 /** Asks before [link] opens, as its server then sees the IP address of the reader. */
