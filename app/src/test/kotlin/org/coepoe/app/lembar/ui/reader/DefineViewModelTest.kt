@@ -13,13 +13,23 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import java.util.concurrent.Semaphore
 
 private const val TIMEOUT_MS = 10_000L
 
 @RunWith(RobolectricTestRunner::class)
 class DefineViewModelTest {
     private var status = -1
-    private val viewModel = DefineViewModel(Dictionary { FakeConnection(it, status) })
+
+    // Held back: an answer before define() suspends would skip Loading.
+    private val answers = Semaphore(0)
+    private val viewModel =
+        DefineViewModel(
+            Dictionary {
+                answers.acquire()
+                FakeConnection(it, status)
+            },
+        )
 
     private fun awaitLookup(expected: Lookup) =
         runBlocking {
@@ -35,11 +45,13 @@ class DefineViewModelTest {
     fun `loads, fails, and can be tried again`() {
         viewModel.define("kata,")
         assertEquals(DefineState("kata,", Lookup.Loading), viewModel.state.value)
+        answers.release()
         awaitLookup(Lookup.Failed)
 
         status = 404
         viewModel.define("kata,")
         assertEquals(DefineState("kata,", Lookup.Loading), viewModel.state.value)
+        answers.release()
         awaitLookup(Lookup.NotFound)
     }
 
@@ -47,6 +59,7 @@ class DefineViewModelTest {
     fun `an answer after closing does not open the sheet again`() {
         viewModel.define("kata")
         viewModel.close()
+        answers.release()
         runBlocking { delay(200) }
         shadowOf(Looper.getMainLooper()).idle()
         assertNull(viewModel.state.value)
