@@ -94,9 +94,16 @@
     <string name="reader_theme_sepia">Sepia</string>
     <string name="reader_theme_dark">Gelap</string>
     <string name="reader_theme_grey_on_black">Abu di atas hitam</string>
+    <string name="reader_theme_custom">Kustom</string>
+    <string name="reader_color_page">Warna latar (hex)</string>
+    <string name="reader_color_text">Warna teks (hex)</string>
+    <string name="reader_color_link">Warna tautan (hex)</string>
     <string name="reader_font">Huruf</string>
     <string name="reader_font_sans_serif">Tanpa kait</string>
     <string name="reader_font_book">Dari buku</string>
+    <string name="reader_font_import">Impor huruf (TTF atau OTF)</string>
+    <string name="reader_font_failed">File itu tidak bisa dipakai. Pilih huruf TTF atau OTF di bawah 32 MB.</string>
+    <string name="reader_font_no_picker">Perangkat ini tidak punya pemilih file.</string>
     <string name="reader_font_size">Ukuran huruf</string>
     <string name="reader_margins">Margin</string>
     <string name="reader_line_height">Jarak baris</string>

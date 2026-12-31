@@ -1,5 +1,7 @@
 package org.coepoe.app.lembar.ui.reader
 
+import android.app.Application
+import android.net.Uri
 import android.os.Looper
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.IOException
@@ -18,21 +20,30 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.coepoe.app.lembar.font.FontStore
+import org.coepoe.app.lembar.font.fontDirectory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 private const val TIMEOUT_MS = 10_000L
 
 @RunWith(RobolectricTestRunner::class)
+// Legacy graphics take any file for a font.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReaderSettingsViewModelTest {
     @get:Rule
     val folder = TemporaryFolder()
+
+    private val app: Application = RuntimeEnvironment.getApplication()
 
     private suspend fun awaitThat(condition: suspend () -> Boolean) =
         withTimeout(TIMEOUT_MS) {
@@ -56,7 +67,7 @@ class ReaderSettingsViewModelTest {
     private fun viewModel(
         store: DataStore<Preferences>,
         book: String = "b1",
-    ) = ReaderSettingsViewModel(SavedStateHandle(mapOf("id" to book, "title" to "Judul")), store)
+    ) = ReaderSettingsViewModel(SavedStateHandle(mapOf("id" to book, "title" to "Judul")), store, FontStore(app))
 
     private suspend fun ReaderSettingsViewModel.loaded(): ReaderSettings {
         awaitThat { settings.value != null }
@@ -142,6 +153,40 @@ class ReaderSettingsViewModelTest {
             withStore { store ->
                 store.edit { it[stringPreferencesKey("reader_typography")] = """{"font":"GONE"}""" }
                 assertEquals(ReaderTypography(), viewModel(store).loaded().typography)
+            }
+        }
+
+    @Test
+    fun `an imported font is chosen, kept and replaced by the next one`() =
+        runBlocking {
+            fun files() = fontDirectory(app).list().orEmpty().toList()
+
+            fun picked(asset: String): Uri {
+                val file = File(folder.root, asset.substringAfterLast('/'))
+                app.assets.open(asset).use { font -> file.outputStream().use(font::copyTo) }
+                return Uri.fromFile(file)
+            }
+            withStore { store ->
+                val settings = viewModel(store)
+                settings.loaded()
+                settings.importFont(picked("readium/fonts/OpenDyslexic-Regular.otf"))
+                awaitThat { settings.fontImport.value == FontImport.IDLE }
+                val first = checkNotNull(settings.loaded().importedFont)
+                assertEquals(ReaderFont.IMPORTED, settings.loaded().typography.font)
+
+                settings.importFont(Uri.fromFile(File(folder.root, "gone.ttf")))
+                awaitThat { settings.fontImport.value == FontImport.FAILED }
+                assertEquals(first, settings.loaded().importedFont)
+
+                settings.importFont(picked("readium/readium-css/fonts/iAWriterDuospace-Regular.ttf"))
+                awaitThat { settings.fontImport.value == FontImport.IDLE }
+                assertEquals(listOf(settings.loaded().importedFont?.file), files())
+                assertNotEquals(first, settings.loaded().importedFont)
+            }
+            withStore { store ->
+                val stored = viewModel(store).loaded()
+                assertEquals(ReaderFont.IMPORTED, stored.typography.font)
+                assertEquals(files(), listOf(stored.importedFont?.file))
             }
         }
 

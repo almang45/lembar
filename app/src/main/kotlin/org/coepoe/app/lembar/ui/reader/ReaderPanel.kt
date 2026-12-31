@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.coepoe.app.lembar.R
+import org.coepoe.app.lembar.font.ImportedFont
 
 private val FONT_SIZES = 50..300 step 10
 private val MARGINS = 0..400 step 50
@@ -48,7 +49,7 @@ internal fun ReaderPanel(
     viewModel: ReaderSettingsViewModel,
     onDismiss: () -> Unit,
 ) {
-    ReaderSheet(settings.typography.theme, onDismiss) {
+    ReaderSheet(onDismiss) {
         TwoChoices(
             selected = settings.scroll,
             labels = listOf(true to R.string.reader_mode_scroll, false to R.string.reader_mode_pages),
@@ -57,20 +58,21 @@ internal fun ReaderPanel(
         SwitchRow(R.string.reader_tap_zones, settings.tapZones, onChange = viewModel::setTapZones)
         SwitchRow(R.string.reader_volume_keys, settings.volumeKeys, onChange = viewModel::setVolumeKeys)
         SwitchRow(R.string.reader_typography_book_only, settings.ofBook != null, onChange = viewModel::setBookOnly)
-        TypographyControls(settings.typography, viewModel::setTypography)
+        TypographyControls(settings.typography, viewModel::setTypography, settings.importedFont) {
+            FontImporter(viewModel)
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReaderSheet(
-    theme: ReaderTheme,
     onDismiss: () -> Unit,
     // Not for a lazy list, which scrolls by itself.
     scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val lightBars = !theme.isDark
+    val lightBars = !MaterialTheme.colorScheme.surface.isDark
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         // Its own guess is dark icons for grey text, also on black.
@@ -92,14 +94,21 @@ internal fun ReaderSheet(
 private fun TypographyControls(
     typography: ReaderTypography,
     onChange: (ReaderTypography) -> Unit,
+    importedFont: ImportedFont?,
+    fontImporter: @Composable () -> Unit,
 ) {
     val ownStyles = !typography.publisherStyles
     Chips(R.string.reader_theme, ReaderTheme.entries, typography.theme, { it.label() }) {
         onChange(typography.copy(theme = it))
     }
-    Chips(R.string.reader_font, ReaderFont.entries, typography.font, { it.label() }) {
+    if (typography.theme == ReaderTheme.CUSTOM) {
+        ColorFields(typography.colors) { onChange(typography.copy(colors = it)) }
+    }
+    val fonts = ReaderFont.entries.filter { it != ReaderFont.IMPORTED || importedFont != null }
+    Chips(R.string.reader_font, fonts, typography.font, { it.label(importedFont) }) {
         onChange(typography.copy(font = it))
     }
+    fontImporter()
     Stepper(R.string.reader_font_size, typography.fontSize, FONT_SIZES) { onChange(typography.copy(fontSize = it)) }
     Stepper(R.string.reader_margins, typography.margins, MARGINS) { onChange(typography.copy(margins = it)) }
     SwitchRow(R.string.reader_publisher_styles, typography.publisherStyles) {
@@ -130,15 +139,17 @@ private fun ReaderTheme.label() =
         ReaderTheme.DARK -> stringResource(R.string.reader_theme_dark)
         ReaderTheme.OLED -> "OLED"
         ReaderTheme.GREY_ON_BLACK -> stringResource(R.string.reader_theme_grey_on_black)
+        ReaderTheme.CUSTOM -> stringResource(R.string.reader_theme_custom)
     }
 
 @Composable
-private fun ReaderFont.label() =
+private fun ReaderFont.label(imported: ImportedFont?) =
     when (this) {
         ReaderFont.LITERATA -> "Literata"
         ReaderFont.SANS_SERIF -> stringResource(R.string.reader_font_sans_serif)
         ReaderFont.OPEN_DYSLEXIC -> "OpenDyslexic"
         ReaderFont.JETBRAINS_MONO -> "JetBrains Mono"
+        ReaderFont.IMPORTED -> imported?.name.orEmpty()
         ReaderFont.BOOK -> stringResource(R.string.reader_font_book)
     }
 

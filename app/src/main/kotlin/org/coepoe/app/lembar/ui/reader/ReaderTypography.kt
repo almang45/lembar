@@ -1,6 +1,8 @@
 package org.coepoe.app.lembar.ui.reader
 
 import kotlinx.serialization.Serializable
+import org.coepoe.app.lembar.epub.servedFontUrl
+import org.coepoe.app.lembar.font.ImportedFont
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.epub.css.FontStyle
@@ -24,13 +26,17 @@ enum class ReaderFont(
     OPEN_DYSLEXIC(FontFamily.OPEN_DYSLEXIC),
     JETBRAINS_MONO(FontFamily("JetBrains Mono")),
 
+    /** The one of [ReaderSettings.importedFont]. */
+    IMPORTED(FontFamily("Lembar Imported")),
+
     /** What the book asks for. */
     BOOK(null),
 }
 
 /**
  * With the theme, as both are stored and overridden for a book together. Sizes are percentages. With
- * [publisherStyles], [lineHeight], [justify] and [hyphens] have no effect.
+ * [publisherStyles], [lineHeight], [justify] and [hyphens] have no effect. [colors] are for [ReaderTheme.CUSTOM], and
+ * stay while another theme is chosen.
  */
 @Serializable
 data class ReaderTypography(
@@ -42,17 +48,19 @@ data class ReaderTypography(
     val lineHeight: Int = 150,
     val justify: Boolean = false,
     val hyphens: Boolean = false,
+    val colors: PageColors = PageColors(),
 )
 
 @OptIn(ExperimentalReadiumApi::class)
 internal fun ReaderTypography.toPreferences(scroll: Boolean) =
     EpubPreferences(
         scroll = scroll,
-        theme = theme.readium,
+        theme = readiumTheme,
         // Also Readium's own dark colours: without them a link target, as in a title, keeps the black of the book.
         // Not in the others: light keeps the colours of the book, and links in sepia would lose theirs.
-        backgroundColor = Color(theme.page).takeIf { theme.isDark },
-        textColor = Color(theme.text).takeIf { theme.isDark },
+        // A light custom theme gets its text from withColors for that reason; its page is also behind the web view.
+        backgroundColor = Color(page).takeIf { isDark || theme == ReaderTheme.CUSTOM },
+        textColor = Color(text).takeIf { isDark },
         fontFamily = font.family,
         fontSize = fontSize / PERCENT,
         pageMargins = margins / PERCENT,
@@ -65,10 +73,15 @@ internal fun ReaderTypography.toPreferences(scroll: Boolean) =
 
 /** Subsets for Latin scripts; other letters come from the system's fonts. */
 @OptIn(ExperimentalReadiumApi::class)
-internal fun EpubNavigatorFragment.Configuration.addFonts() {
+internal fun EpubNavigatorFragment.Configuration.addFonts(imported: ImportedFont?) {
     servedAssets += "fonts/.*"
     addFont(ReaderFont.LITERATA, "literata", FontFamily.SERIF, preload = true)
     addFont(ReaderFont.JETBRAINS_MONO, "jetbrains_mono", FontFamily.MONOSPACE)
+    if (imported == null) return
+    addFontFamilyDeclaration(checkNotNull(ReaderFont.IMPORTED.family), alternates = listOf(FontFamily.SERIF)) {
+        // Without a style and weight, so that the browser makes the italic and bold letters.
+        addFontFace { addSource(servedFontUrl(imported.file)) }
+    }
 }
 
 @OptIn(ExperimentalReadiumApi::class)

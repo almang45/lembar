@@ -97,9 +97,16 @@
     <string name="reader_theme_sepia">Sepia</string>
     <string name="reader_theme_dark">Dark</string>
     <string name="reader_theme_grey_on_black">Grey on black</string>
+    <string name="reader_theme_custom">Custom</string>
+    <string name="reader_color_page">Background colour (hex)</string>
+    <string name="reader_color_text">Text colour (hex)</string>
+    <string name="reader_color_link">Link colour (hex)</string>
     <string name="reader_font">Font</string>
     <string name="reader_font_sans_serif">Sans serif</string>
     <string name="reader_font_book">From the book</string>
+    <string name="reader_font_import">Import font (TTF or OTF)</string>
+    <string name="reader_font_failed">That file cannot be used. Choose a TTF or OTF font smaller than 32 MB.</string>
+    <string name="reader_font_no_picker">This device has no file picker.</string>
     <string name="reader_font_size">Font size</string>
     <string name="reader_margins">Margins</string>
     <string name="reader_line_height">Line height</string>

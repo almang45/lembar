@@ -43,14 +43,13 @@ import org.readium.r2.shared.publication.Locator
 @Composable
 internal fun SearchSheet(
     viewModel: SearchViewModel,
-    theme: ReaderTheme,
     onSearch: (String) -> Unit,
     onJump: (Locator) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val shown by viewModel.shown.collectAsStateWithLifecycle()
-    ReaderSheet(theme, onDismiss, scrollable = false) {
+    ReaderSheet(onDismiss, scrollable = false) {
         SearchField(state?.query.orEmpty(), onSearch)
         state?.let {
             StatusText(it)
