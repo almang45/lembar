@@ -98,6 +98,17 @@ class ReaderViewModel
         /** Where the reader is; null at the beginning of a book that was never read. */
         val locator: StateFlow<Locator?> = _locator.asStateFlow()
 
+        /** Where the reader got to, which is what is stored; [locator] differs while [isFallback]. */
+        private val place = MutableStateFlow<Locator?>(null)
+
+        /** The book has no chapter of [place] for now, and shows another one until the reader moves. */
+        @Volatile
+        private var isFallback = false
+
+        /** Not when reading it failed: the reader is then not where they were, and must not lose that place. */
+        @Volatile
+        private var canSave = false
+
         private val _jumps = MutableSharedFlow<Locator>(extraBufferCapacity = 1)
 
         /** Where the pages have to go. Not replayed, as new pages start at [locator], which is there already. */
@@ -115,31 +126,43 @@ class ReaderViewModel
             // EpubOpener asks for IO.
             viewModelScope.launch(Dispatchers.IO) { hold() }
             viewModelScope.launch {
-                combine(_locator, currentEntry, ::Pair).collectLatest {
+                combine(place, currentEntry, ::Pair).collectLatest {
                     delay(SAVE_DELAY_MS)
                     save()
                 }
             }
         }
 
-        fun onLocatorChanged(locator: Locator) {
+        /** Pages also report a new [locator] when they load or are laid out again; [touched] is since then. */
+        fun onLocatorChanged(
+            locator: Locator,
+            touched: Boolean,
+        ) {
             // A late report from a navigator whose file was replaced must not undo the restored position.
-            if (_state.value is ReaderState.Ready) _locator.value = locator
+            if (_state.value !is ReaderState.Ready) return
+            val last = _locator.value
+            // Another chapter never comes by itself, but the button for it is no touch of the page.
+            val moved = if (touched) locator != last else locator.href != last?.href
+            if (last != null && moved) isFallback = false
+            _locator.value = locator
+            if (!isFallback) place.value = locator
         }
 
         /** Null before the first entry. */
         internal fun onEntryChanged(entry: TocPosition?) {
-            currentEntry.value = entry?.let { CurrentEntry(it.number, it.title) }
+            if (!isFallback) currentEntry.value = entry?.let { CurrentEntry(it.number, it.title) }
         }
 
         /** Goes to a place in the book, or about as far into it when its chapter is gone. */
         fun jumpTo(target: Locator) {
             val publication = (_state.value as? ReaderState.Ready)?.publication ?: return
             viewModelScope.launch {
-                val place = publication.closestTo(target) ?: return@launch
+                val closest = publication.closestTo(target) ?: return@launch
                 // Not only when the page reports it: the reader may close, or rotate, before that has loaded.
-                _locator.value = place
-                _jumps.emit(place)
+                isFallback = false
+                _locator.value = closest
+                place.value = closest
+                _jumps.emit(closest)
             }
         }
 
@@ -159,11 +182,12 @@ class ReaderViewModel
         }
 
         private suspend fun hold() {
-            val stored = orNull("restoring the position") { progress.get(route.id) }
+            val stored = orNull("restoring the position") { progress.get(route.id).also { canSave = true } }
             val storedLocator = stored?.locatorJson?.let(::parseLocator)
             currentEntry.value = stored?.tocNumber?.let { CurrentEntry(it, stored.tocTitle) }
             saved = storedLocator to currentEntry.value
             _locator.value = storedLocator
+            place.value = storedLocator
             while (true) {
                 val book = open()
                 if (book == null) {
@@ -187,10 +211,11 @@ class ReaderViewModel
                     books.setOpened(route.id, System.currentTimeMillis(), contents.count { it.locator != null })
                 }
                 // Not before the book is open: a place it never showed must not replace the stored one.
-                _locator.value =
-                    start?.let { book.publication.closestTo(it) }
-                        ?: _locator.value?.let { book.publication.closestTo(it) }
+                start?.let { book.publication.closestTo(it) }?.let { place.value = it }
                 start = null
+                val closest = place.value?.let { book.publication.closestTo(it) }
+                isFallback = closest != place.value
+                _locator.value = closest
                 _state.value = ReaderState.Ready(book.publication, contents)
                 do {
                     resumes.receive()
@@ -214,9 +239,9 @@ class ReaderViewModel
             locate(locator) ?: locator.locations.totalProgression?.let { locateProgression(it) }
 
         private suspend fun save() {
-            val locator = _locator.value
+            val locator = place.value
             val current = locator to currentEntry.value
-            if (locator == null || current == saved) return
+            if (locator == null || !canSave || current == saved) return
             orNull("saving the position") {
                 progress.upsert(
                     ReadingProgressEntity(
