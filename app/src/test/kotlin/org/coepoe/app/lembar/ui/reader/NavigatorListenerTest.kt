@@ -44,5 +44,6 @@ class NavigatorListenerTest {
         assertNull(offered("https://readium_package/gone.xhtml"))
         assertNull(offered("https://readium_assets/gone.js"))
         assertNull(offered("intent://example.org/#Intent;scheme=https;end"))
+        assertNull("too long for an intent", offered("https://example.org/" + "a".repeat(100_000)))
     }
 }

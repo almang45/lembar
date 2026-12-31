@@ -21,9 +21,15 @@ import timber.log.Timber
 /** From which Readium serves the book and its own files. */
 private val READIUM_HOSTS = setOf("readium_package", "readium_assets")
 
+/** The browser gets the link in one transaction, and too large a one crashes. A link that is cut leads elsewhere. */
+private const val MAX_LINK = 100_000
+
 /** Not one into the book that leads nowhere, and not one that another app than a browser would take, like "intent". */
 internal fun Uri.isWebLink() =
-    (scheme == "http" || scheme == "https") && !host.isNullOrEmpty() && host !in READIUM_HOSTS
+    (scheme == "http" || scheme == "https") &&
+        !host.isNullOrEmpty() &&
+        host !in READIUM_HOSTS &&
+        toString().length <= MAX_LINK
 
 /**
  * Drops the links out of the book that the reader did not tap, as Readium does not tell them apart. The rest goes to
