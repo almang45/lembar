@@ -40,6 +40,7 @@ import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.content.ContentResolverError
 import org.readium.r2.shared.util.data.ReadError
+import org.readium.r2.shared.util.toUri
 import timber.log.Timber
 import kotlin.math.abs
 
@@ -321,7 +322,8 @@ internal class NavigatorListener(
     }
 
     override fun onExternalLinkActivated(url: AbsoluteUrl) {
-        // Not opened: Readium also calls this without a tap, so a book could open the browser and leak the IP address.
+        // Only after a tap, see TappedLinksClient.
+        page.externalLink = url.toUri().takeIf { it.isWebLink() }
     }
 }
 

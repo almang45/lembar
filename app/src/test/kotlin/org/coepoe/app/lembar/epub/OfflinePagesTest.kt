@@ -60,7 +60,7 @@ class OfflinePagesTest {
             """$HTML<head><title>T</title><link rel="preconnect" href="https://x"/><link rel="DNS-Prefetch" href="//x"/>
             <link rel="stylesheet prefetch" href="https://x"/><link rel="prerender" href="https://x"/>
             <link rel="stylesheet" href="book.css"/><meta http-equiv="x-dns-prefetch-control" content="on"/>
-            <script src="book.js"></script></head>
+            <meta http-equiv="refresh" content="0;url=https://x"/><script src="book.js"></script></head>
             <body><h:link xmlns:h="http://www.w3.org/1999/xhtml" rel="preconnect" href="https://x"/>
             <svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg><p>x</p></body></html>"""
         listOf(page(source), page(source, isXml = false)).forEach { page ->

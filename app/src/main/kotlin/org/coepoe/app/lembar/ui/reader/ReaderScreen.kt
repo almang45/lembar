@@ -156,6 +156,7 @@ private fun ReaderContent(
                     onDismiss = { sheet = null },
                 )
             }
+            page.externalLink?.let { ExternalLinkDialog(it, onDismiss = { page.externalLink = null }) }
             DefineSheet(define, shownSettings?.typography?.theme ?: ReaderTheme.LIGHT)
         }
     }

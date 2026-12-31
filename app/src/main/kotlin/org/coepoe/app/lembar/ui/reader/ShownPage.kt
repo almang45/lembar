@@ -1,6 +1,7 @@
 package org.coepoe.app.lembar.ui.reader
 
 import android.graphics.Rect
+import android.net.Uri
 import android.webkit.WebView
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -32,6 +33,9 @@ class ShownPage {
 
     /** Grows each time the page has come to rest. */
     internal var settled by mutableIntStateOf(0)
+
+    /** Tapped, and not yet confirmed. */
+    internal var externalLink by mutableStateOf<Uri?>(null)
 
     internal val steps = ChapterSteps()
 
