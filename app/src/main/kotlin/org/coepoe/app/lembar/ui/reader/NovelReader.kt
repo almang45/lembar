@@ -125,6 +125,7 @@ fun NovelReader(
         }
         LaunchedEffect(page.navigator) {
             val navigator = page.navigator ?: return@LaunchedEffect
+            navigator.goToStart(page)
             // One after the other: a change that is cut off would lose the place.
             snapshotFlow { preferences }.collect {
                 if (it == layout.applied) return@collect
@@ -148,6 +149,7 @@ private fun FollowJumps(
 ) = LaunchedEffect(page.navigator) {
     val navigator = page.navigator ?: return@LaunchedEffect
     jumps.collect {
+        page.start = null
         steps.onJump(publication.readingOrder.indexOfFirstWithHref(it.href))
         navigator.go(it)
     }
@@ -221,13 +223,16 @@ internal fun Locator.isAt(other: Locator?): Boolean {
  * answer.
  */
 @OptIn(ExperimentalReadiumApi::class)
-private suspend fun EpubNavigatorFragment.firstShownBlock(): Locator? {
+internal suspend fun EpubNavigatorFragment.firstShownBlock(): Locator? {
     if (shownPages().none()) return null
-    val block =
-        lifecycleScope.async {
-            firstVisibleElementLocator()?.takeIf { it.isBlockAtTop(::evaluateJavascript) }
+    var block: Locator? = null
+    // Joined, not awaited: that would throw when the page closes in the meantime.
+    val job =
+        lifecycleScope.launch {
+            block = firstVisibleElementLocator()?.takeIf { it.isBlockAtTop(::evaluateJavascript) }
         }
-    return withTimeoutOrNull(PAGE_TIMEOUT_MS) { block.await() }
+    withTimeoutOrNull(PAGE_TIMEOUT_MS) { job.join() }
+    return block
 }
 
 /**
