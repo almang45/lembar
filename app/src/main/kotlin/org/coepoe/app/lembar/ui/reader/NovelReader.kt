@@ -106,7 +106,13 @@ fun NovelReader(
         val swipe =
             Modifier.chapterSwipe(
                 canPan = { page.navigator?.canPan(it) == true },
-                onSwipe = { page.navigator?.swipeChapter(publication, steps, it) },
+                onSwipe = {
+                    page.navigator?.let { navigator ->
+                        // Also before the page shows, when a touch does not count yet.
+                        if (navigator.overflow.value.scroll) page.start = null
+                        navigator.swipeChapter(publication, steps, it)
+                    }
+                },
             )
         AndroidFragment<EpubNavigatorFragment>(
             modifier = modifier.then(swipe).then(touch),

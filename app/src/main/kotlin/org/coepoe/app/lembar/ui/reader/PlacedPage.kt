@@ -31,11 +31,13 @@ internal fun rememberPlacedPage(
     var shown by remember(book) { mutableStateOf(PlacedPage(ShownPage(), settings)) }
     LaunchedEffect(book, settings) {
         val old = shown
+        // Of an import whose page is still loading, and does not show the place yet.
+        val pending = old.page.start.takeUnless { old.page.touched }
         val page =
             when {
                 old.settings?.fixed == settings?.fixed -> old.page
-                old.settings?.importedFont == settings?.importedFont -> ShownPage()
-                else -> ShownPage(start = firstBlock(old.page))
+                old.settings?.importedFont == settings?.importedFont -> ShownPage(start = pending)
+                else -> ShownPage(start = pending ?: firstBlock(old.page))
             }
         shown = PlacedPage(page, settings)
     }

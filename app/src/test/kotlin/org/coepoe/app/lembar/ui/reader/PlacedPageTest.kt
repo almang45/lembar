@@ -92,6 +92,34 @@ class PlacedPageTest {
         }
 
     @Test
+    fun `a change while the page of an import loads keeps the place`() =
+        onScreen {
+            answer.complete(block)
+            change(ReaderSettings(importedFont = FONT))
+            val imported = shown.page
+
+            val custom = ReaderTypography(theme = ReaderTheme.CUSTOM)
+            change(ReaderSettings(shared = custom, importedFont = FONT))
+            assertNotSame(imported, shown.page)
+            assertEquals(block, shown.page.start)
+
+            answer = CompletableDeferred(value = null)
+            change(ReaderSettings(shared = custom, importedFont = FONT.copy(file = "b.ttf")))
+            assertEquals(block, shown.page.start)
+        }
+
+    @Test
+    fun `a touched page does not pass on the place of an import`() =
+        onScreen {
+            answer.complete(block)
+            change(ReaderSettings(importedFont = FONT))
+            shown.page.touched = true
+
+            change(ReaderSettings(shared = ReaderTypography(theme = ReaderTheme.CUSTOM), importedFont = FONT))
+            assertNull(shown.page.start)
+        }
+
+    @Test
     fun `a book that is opened again does not go to the place of an import`() =
         onScreen {
             answer.complete(block)
