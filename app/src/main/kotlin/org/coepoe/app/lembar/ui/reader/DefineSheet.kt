@@ -27,14 +27,11 @@ import org.coepoe.app.lembar.dictionary.Meaning
 import org.coepoe.app.lembar.dictionary.dictionaryWord
 
 @Composable
-internal fun DefineSheet(
-    viewModel: DefineViewModel,
-    theme: ReaderTheme,
-) {
+internal fun DefineSheet(viewModel: DefineViewModel) {
     val shown by viewModel.state.collectAsStateWithLifecycle()
     val state = shown ?: return
     val context = LocalContext.current
-    ReaderSheet(theme, onDismiss = viewModel::close) {
+    ReaderSheet(onDismiss = viewModel::close) {
         if (state.lookup !is Lookup.Found) Title(dictionaryWord(state.selection) ?: state.selection)
         when (val lookup = state.lookup) {
             Lookup.Loading -> {

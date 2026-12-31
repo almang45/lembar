@@ -23,15 +23,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.coepoe.app.lembar.font.ImportedFont
 import org.coepoe.app.lembar.source.classNames
 import org.json.JSONObject
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
-import org.readium.r2.navigator.epub.css.Color
-import org.readium.r2.navigator.epub.css.RsProperties
 import org.readium.r2.shared.ExperimentalReadiumApi
-import org.readium.r2.shared.publication.Layout
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.html.cssSelector
@@ -57,24 +55,12 @@ private const val MAX_SCREENS_BELOW_TOP = 0.5
 private const val SAME_PLACE = 0.001
 
 /**
- * Set on the root of every chapter. The wrap is inherited: a long line of "=====" would run into the next page.
- * Not "anywhere", which also squeezes the columns of a table to one letter. The selection is light blue in every
- * theme, and would keep the light text of a dark one.
- */
-@OptIn(ExperimentalReadiumApi::class)
-private val READIUM_CSS_RS =
-    RsProperties(
-        selectionTextColor = Color.Hex("#121212"),
-        overrides = mapOf("overflow-wrap" to "break-word"),
-    )
-
-/**
  * The pages of [publication], and the only place that knows Readium's navigator. With [scroll] a chapter scrolls, and
  * a swipe to the side opens the start of the next or previous one; without, Readium turns pages on a swipe. With
  * [tapZones] a tap on the left or right third turns pages in both modes, and so do the keys of a keyboard, and with
  * [volumeKeys] those for volume and media. [onPageTurned] follows. A change of [scroll] or [typography] keeps the
  * place. [initialLocator] is asked only when the navigator is created; null is the beginning. After that, [jumps] are
- * followed. A new [publication] needs a new [page].
+ * followed. A new [publication], [importedFont] or custom colour needs a new [page], which gets a new navigator.
  */
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
@@ -82,6 +68,7 @@ fun NovelReader(
     publication: Publication,
     scroll: Boolean,
     typography: ReaderTypography,
+    importedFont: ImportedFont?,
     tapZones: Boolean,
     volumeKeys: Boolean,
     page: ShownPage,
@@ -101,7 +88,7 @@ fun NovelReader(
     val currentOnPageTurned by rememberUpdatedState(onPageTurned)
     val currentOnAccessLost by rememberUpdatedState(onAccessLost)
 
-    key(publication) {
+    key(page) {
         val steps = page.steps
         val turner = remember { PageTurner(page, publication, { currentOnPageTurned() }, { currentOnCenterTap() }) }
         turner.tapZones = tapZones
@@ -112,7 +99,8 @@ fun NovelReader(
         NavigatorFragments(fragments) {
             layout.applied = preferences
             val listener = NavigatorListener(page, { currentOnAccessLost() }, { currentOnLocatorChanged(it) })
-            navigatorFactory(publication, preferences, initialLocator(), selectionMenu, listener)
+            val configuration = navigatorConfiguration(publication, typography, importedFont, selectionMenu)
+            navigatorFactory(publication, preferences, initialLocator(), listener, configuration)
         }
         val touch = Modifier.onTouch { if (page.navigator?.shownPages()?.any() == true) page.touched = true }
         val swipe =
@@ -199,22 +187,14 @@ private fun navigatorFactory(
     publication: Publication,
     preferences: EpubPreferences,
     initialLocator: Locator?,
-    selectionMenu: SelectionMenu,
     listener: NavigatorListener,
+    configuration: EpubNavigatorFragment.Configuration,
 ) = EpubNavigatorFactory(publication).createFragmentFactory(
     initialLocator = initialLocator,
     initialPreferences = preferences,
     listener = listener,
     paginationListener = listener,
-    configuration =
-        EpubNavigatorFragment
-            .Configuration(
-                readiumCssRsProperties = READIUM_CSS_RS,
-                // ChapterSwipe does it: Readium takes a slanted scroll for a swipe.
-                disablePageTurnsWhileScrolling = true,
-                // Readium cannot read the selection of a fixed layout, which keeps the menu of the web view.
-                selectionActionModeCallback = selectionMenu.takeIf { publication.metadata.layout != Layout.FIXED },
-            ).apply { addFonts() },
+    configuration = configuration,
 )
 
 private fun Modifier.onTouch(action: () -> Unit) =

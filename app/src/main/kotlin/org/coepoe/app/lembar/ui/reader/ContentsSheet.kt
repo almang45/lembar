@@ -51,7 +51,6 @@ internal fun ContentsSheet(
     bookmarks: BookmarksViewModel,
     chapter: Int?,
     page: ShownPage,
-    theme: ReaderTheme,
     onJump: (Locator) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -60,7 +59,7 @@ internal fun ContentsSheet(
         value = chapter?.let { page.currentEntry(contents, it) } ?: NO_ENTRY
     }
     var showBookmarks by rememberSaveable { mutableStateOf(false) }
-    ReaderSheet(theme, onDismiss, scrollable = false) {
+    ReaderSheet(onDismiss, scrollable = false) {
         TwoChoices(
             selected = showBookmarks,
             labels = listOf(false to R.string.reader_contents, true to R.string.reader_bookmarks),

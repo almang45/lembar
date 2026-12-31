@@ -81,7 +81,7 @@ fun ReaderScreen(
         viewModel.onResume()
         onPauseOrDispose { viewModel.onPause() }
     }
-    ReaderColors(shownSettings?.typography?.theme) {
+    ReaderColors(shownSettings?.typography) {
         ReaderContent(onBack, onOpenSources, viewModel, settings, define, bookmarks, search, shownSettings)
     }
 }
@@ -102,7 +102,7 @@ private fun ReaderContent(
     var sheet by rememberSaveable { mutableStateOf<OpenSheet?>(null) }
     var chromeWanted by rememberSaveable { mutableStateOf(true) }
     val ready = state as? ReaderState.Ready
-    val page = remember(ready) { ShownPage() }
+    val page = remember(ready, shownSettings?.fixed) { ShownPage() }
     val highlight by search.shown.collectAsStateWithLifecycle()
     // Without pages there is nothing to tap that would bring the chrome back.
     val chromeVisible = chromeWanted || ready == null
@@ -157,7 +157,7 @@ private fun ReaderContent(
                 )
             }
             page.externalLink?.let { ExternalLinkDialog(it, onDismiss = { page.externalLink = null }) }
-            DefineSheet(define, shownSettings?.typography?.theme ?: ReaderTheme.LIGHT)
+            DefineSheet(define)
         }
     }
 }
@@ -188,6 +188,7 @@ private fun BoxScope.ReaderPages(
                     publication = state.publication,
                     scroll = it.scroll,
                     typography = it.typography,
+                    importedFont = it.importedFont,
                     tapZones = it.tapZones,
                     volumeKeys = it.volumeKeys,
                     page = page,
@@ -285,7 +286,6 @@ private fun ReaderSheets(
                 bookmarks = bookmarks,
                 chapter = locator?.let { book.publication.chapterOf(it) },
                 page = page,
-                theme = shownSettings.typography.theme,
                 onJump = onJump,
                 onDismiss = onDismiss,
             )
@@ -294,7 +294,6 @@ private fun ReaderSheets(
         OpenSheet.SEARCH -> {
             SearchSheet(
                 viewModel = search,
-                theme = shownSettings.typography.theme,
                 onSearch = { search.search(book.publication, it) },
                 onJump = onJump,
                 onDismiss = onDismiss,

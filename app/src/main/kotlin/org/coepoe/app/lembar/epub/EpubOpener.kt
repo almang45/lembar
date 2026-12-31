@@ -6,6 +6,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import org.coepoe.app.lembar.font.fontDirectory
 import org.coepoe.app.lembar.source.BoundedZipOpener
 import org.coepoe.app.lembar.source.UncachedContent
 import org.coepoe.app.lembar.source.classNames
@@ -39,6 +40,7 @@ class EpubOpener
                 DefaultFormatSniffer(),
             )
         private val opener = PublicationOpener(EpubParser(OfflineHttpClient))
+        private val fonts = fontDirectory(context)
 
         /**
          * Null when the navigator could not show the book: no access, missing, damaged or protected. The
@@ -72,6 +74,7 @@ class EpubOpener
                         .open(asset, allowUserInteraction = false, onCreatePublication = {
                             keepOffline()
                             searchPages()
+                            serveFonts(fonts)
                         })
                         .getOrElse { failed(it) }
                         ?.ifShowable()
