@@ -117,6 +117,10 @@ class NavigatorListenerTest {
         assertEquals(listOf(at(4, 0.25) to false), settle(at(4, 0.25)))
         assertEquals("laid out again", listOf(at(4, 0.3) to false), settle(at(4, 0.3)))
         assertEquals("the button", listOf(at(5, 0.0) to true), settle(at(5, 0.0)))
+
+        listener.onJump(at(4, 0.2))
+        page.touched = true
+        assertEquals("touched on the way", listOf(at(4, 0.25) to false), settle(at(4, 0.25)))
     }
 
     @Test
