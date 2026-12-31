@@ -115,6 +115,9 @@
     <string name="selection_define">Define</string>
     <string name="selection_translate">Translate</string>
     <string name="selection_share">Share</string>
+    <string name="link_title">Open %1$s?</string>
+    <string name="link_text">This link leaves the book. The site will see your IP address.</string>
+    <string name="link_open">Open</string>
     <string name="define_not_found">No definition found.</string>
     <string name="define_failed">The dictionary cannot be reached. Check your connection and try again.</string>
     <string name="define_retry">Try again</string>

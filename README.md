@@ -145,6 +145,8 @@ Di buku dengan tata letak biasa (bukan fixed layout), menu seleksi teks berisi *
 
 **Arti** adalah satu-satunya fitur yang memakai izin `INTERNET`. Setelah diketuk, hanya kata yang diseleksi (tanpa tanda baca di tepinya) yang dikirim lewat HTTPS ke kamus bahasa Inggris [dictionaryapi.dev](https://dictionaryapi.dev), tanpa judul buku, posisi baca, atau data lain; seperti pada koneksi apa pun, server melihat alamat IP. Seleksi lebih dari tiga kata tidak dikirim dan tampil sebagai "tidak ditemukan". Kata itu tidak dicatat di log. Halaman buku sendiri tetap offline: skrip dari buku dan tautan yang membuka koneksi (misalnya `preconnect`) dibuang, Content-Security-Policy hanya mengizinkan skrip Readium, dan WebView memblokir unduhan. Akibatnya, buku interaktif yang bergantung pada JavaScript tampil tanpa interaksinya.
 
+Tautan web di buku hanya terbuka setelah diketuk dan dikonfirmasi: dialog menampilkan host tujuannya, lalu app lain (biasanya browser) membukanya. Navigasi keluar tanpa ketukan dan tautan selain `http`/`https` diabaikan.
+
 **Terjemahkan** dan **Bagikan** memberikan teks yang diseleksi ke app yang dipilih.
 
 ## Log

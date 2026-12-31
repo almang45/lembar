@@ -112,6 +112,9 @@
     <string name="selection_define">Arti</string>
     <string name="selection_translate">Terjemahkan</string>
     <string name="selection_share">Bagikan</string>
+    <string name="link_title">Buka %1$s?</string>
+    <string name="link_text">Tautan ini keluar dari buku. Situsnya akan melihat alamat IP Anda.</string>
+    <string name="link_open">Buka</string>
     <string name="define_not_found">Arti tidak ditemukan.</string>
     <string name="define_failed">Kamus tidak bisa dihubungi. Periksa koneksi, lalu coba lagi.</string>
     <string name="define_retry">Coba lagi</string>

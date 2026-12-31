@@ -11,7 +11,7 @@ import androidx.fragment.app.FragmentFactory
 import androidx.fragment.app.FragmentManager
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 
-/** Lets [fragments] create navigators with [factory], whose pages load nothing from the network. */
+/** Lets [fragments] create navigators with [factory], whose pages stay offline and open only tapped links. */
 @Composable
 internal fun NavigatorFragments(
     fragments: FragmentManager,
@@ -19,20 +19,23 @@ internal fun NavigatorFragments(
 ) {
     DisposableEffect(fragments) {
         fragments.fragmentFactory = factory()
-        fragments.registerFragmentLifecycleCallbacks(OfflinePages, true)
+        fragments.registerFragmentLifecycleCallbacks(GuardedPages, true)
         onDispose {
-            fragments.unregisterFragmentLifecycleCallbacks(OfflinePages)
+            fragments.unregisterFragmentLifecycleCallbacks(GuardedPages)
             fragments.fragmentFactory = EpubNavigatorFragment.createDummyFactory()
         }
     }
 }
 
-/** What the pages of EpubOpener still ask for. The INTERNET permission, for the dictionary, turned this off. */
-private object OfflinePages : FragmentManager.FragmentLifecycleCallbacks() {
+private object GuardedPages : FragmentManager.FragmentLifecycleCallbacks() {
     override fun onFragmentViewCreated(
         fm: FragmentManager,
         f: Fragment,
         v: View,
         savedInstanceState: Bundle?,
-    ) = v.allViews.filterIsInstance<WebView>().forEach { it.settings.blockNetworkLoads = true }
+    ) = v.allViews.filterIsInstance<WebView>().forEach {
+        // What the pages of EpubOpener still ask for. The INTERNET permission, for the dictionary, turned this off.
+        it.settings.blockNetworkLoads = true
+        it.webViewClient = TappedLinksClient(it.webViewClient)
+    }
 }
