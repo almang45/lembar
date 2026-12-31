@@ -329,6 +329,7 @@ internal class NavigatorListener(
     /** The pages are told to go to [target], which they report once they are there. */
     fun onJump(target: Locator) {
         last = target
+        page.touched = false
         isPlaced = false
         error = null
     }
