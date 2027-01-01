@@ -3,6 +3,9 @@ package org.coepoe.app.lembar.data
 import androidx.room3.Database
 import androidx.room3.RoomDatabase
 
+internal const val DATABASE_NAME = "lembar.db"
+internal const val SCHEMA_VERSION = 4
+
 @Database(
     entities = [
         SourceEntity::class,
@@ -13,7 +16,7 @@ import androidx.room3.RoomDatabase
         ReadingProgressEntity::class,
         BookmarkEntity::class,
     ],
-    version = 4,
+    version = SCHEMA_VERSION,
     exportSchema = true,
 )
 abstract class LembarDatabase : RoomDatabase() {

@@ -1,0 +1,590 @@
+package org.coepoe.app.lembar.backup
+
+import android.app.Application
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.core.net.toUri
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.room3.testing.MigrationTestHelper
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import androidx.sqlite.execSQL
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.coepoe.app.lembar.data.BookEntity
+import org.coepoe.app.lembar.data.BookFormat
+import org.coepoe.app.lembar.data.BookLocationEntity
+import org.coepoe.app.lembar.data.BookType
+import org.coepoe.app.lembar.data.BookmarkEntity
+import org.coepoe.app.lembar.data.DATABASE_NAME
+import org.coepoe.app.lembar.data.DatabaseModule
+import org.coepoe.app.lembar.data.LembarDatabase
+import org.coepoe.app.lembar.data.ReadingProgressEntity
+import org.coepoe.app.lembar.data.SCHEMA_VERSION
+import org.coepoe.app.lembar.data.SourceKind
+import org.coepoe.app.lembar.data.SourceState
+import org.coepoe.app.lembar.epub.FolderProvider
+import org.coepoe.app.lembar.source.LocalFolders
+import org.coepoe.app.lembar.source.scan.ScanScheduler
+import org.coepoe.app.lembar.ui.sources.FakeDocuments
+import org.coepoe.app.lembar.ui.sources.SourcesViewModel
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+private const val COVER = "0a-1b.webp"
+private const val FONT = "2c-3d.ttf"
+private const val OLD_DATABASE = "old.db"
+private val THEME = stringPreferencesKey("reader_typography")
+private val TREE: Uri = DocumentsContract.buildTreeDocumentUri("org.example.documents", "root:Novel")
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class BackupsTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val app: Application = RuntimeEnvironment.getApplication()
+
+    @get:Rule
+    val older =
+        MigrationTestHelper(
+            instrumentation = InstrumentationRegistry.getInstrumentation(),
+            file = app.getDatabasePath(OLD_DATABASE),
+            driver = AndroidSQLiteDriver(),
+            databaseClass = LembarDatabase::class,
+        )
+
+    private val target = "content://org.example.files/backup.zip".toUri()
+    private val zip get() = File(folder.root, "backup.zip")
+    private lateinit var provider: FolderProvider
+    private var db = DatabaseModule.database(app)
+    private val backups get() = Backups(app, db, LocalFolders(app))
+
+    @Before
+    fun setUp() {
+        provider = Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files")
+        provider.root = folder.root
+    }
+
+    @After
+    fun tearDown() = db.close()
+
+    private fun data(path: String) = File(app.filesDir, path)
+
+    private suspend fun setPreference(value: String) = onPreferences { store -> store.edit { it[THEME] = value } }
+
+    private suspend fun preference() = onPreferences { it.data.first()[THEME] }
+
+    private suspend fun <T> onPreferences(block: suspend (DataStore<Preferences>) -> T): T {
+        val job = Job()
+        try {
+            return block(
+                PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { data(PREFERENCES) },
+            )
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    /** Data that tells by [name] whose it is, and has a part in every place. */
+    private suspend fun fill(name: String) {
+        val source = db.sourceDao().findOrCreate(SourceKind.LOCAL_TREE, "Novel", TREE.toString())
+        db.sourceDao().setLastScanAt(source, 5)
+        db.bookDao().insert(
+            BookEntity(
+                id = name,
+                identity = "epub:$name",
+                type = BookType.NOVEL,
+                format = BookFormat.EPUB,
+                title = name,
+                // As another install or user of the phone has it.
+                coverPath = "/data/user/10/other/files/thumbs/$name-$COVER",
+                addedAt = 1,
+                metadataLocked = true,
+            ),
+        )
+        db.bookLocationDao().upsert(BookLocationEntity("l-$name", name, source, "$TREE/$name", 5, 6))
+        db.readingProgressDao().upsert(ReadingProgressEntity(name, "{}", percent = 0.5, updatedAt = 1, tocNumber = 2))
+        db.bookmarkDao().insert(BookmarkEntity("m-$name", name, "{}", "excerpt", createdAt = 1))
+        db.bookLocationDao().ignoreFilesOf(name)
+        setPreference(name)
+        listOf("thumbs/$name-$COVER", "fonts/$name-$FONT").forEach {
+            checkNotNull(data(it).parentFile).mkdirs()
+            data(it).writeText(name)
+        }
+    }
+
+    /** All of [fill], and nothing of anything else. */
+    private suspend fun assertHolds(
+        name: String,
+        coverPath: String = data("thumbs/$name-$COVER").path,
+    ) {
+        val book =
+            db
+                .bookDao()
+                .observeAll()
+                .first()
+                .single()
+        assertEquals(name to true, book.title to book.metadataLocked)
+        assertEquals(coverPath, book.coverPath)
+        val source =
+            db
+                .sourceDao()
+                .observeAll()
+                .first()
+                .single()
+                .id
+        assertEquals(
+            listOf(BookLocationEntity("l-$name", name, source, "$TREE/$name", 5, 6)),
+            db.bookLocationDao().forSource(source),
+        )
+        assertEquals(listOf("$TREE/$name"), db.bookLocationDao().ignoredUris(source))
+        assertEquals(2, db.readingProgressDao().get(name)?.tocNumber)
+        assertEquals(
+            listOf("excerpt"),
+            db
+                .bookmarkDao()
+                .observe(name)
+                .first()
+                .map { it.excerpt },
+        )
+        assertEquals(name, preference())
+        assertEquals(listOf("$name-$COVER"), data("thumbs").list()?.toList())
+        assertEquals(listOf("$name-$FONT"), data("fonts").list()?.toList())
+        assertEquals(name, data("thumbs/$name-$COVER").readText())
+        assertEquals(name, data("fonts/$name-$FONT").readText())
+    }
+
+    private fun restartApp(): Boolean {
+        db.close()
+        val restored = finishRestore(app)
+        db = DatabaseModule.database(app)
+        return restored
+    }
+
+    private fun reinstall() {
+        db.close()
+        app.filesDir.listFiles()?.forEach { it.deleteRecursively() }
+        checkNotNull(app.getDatabasePath(DATABASE_NAME).parentFile).deleteRecursively()
+        db = DatabaseModule.database(app)
+    }
+
+    private fun entries(file: File) = ZipFile(file).use { zip -> zip.entries().toList().map { it.name } }
+
+    private fun entry(
+        file: File,
+        name: String,
+    ) = ZipFile(file).use { zip -> zip.getInputStream(zip.getEntry(name)).readBytes() }
+
+    @Test
+    fun `backup of an open database comes back on a clean install`() =
+        runBlocking {
+            fill("a")
+            data("secret").writeText("hunter2")
+            app
+                .getSharedPreferences("keys", 0)
+                .edit()
+                .putString("token", "hunter2")
+                .commit()
+            assertTrue(File(app.getDatabasePath(DATABASE_NAME).path + "-wal").length() > 0)
+
+            backups.create(target)
+
+            assertEquals(
+                setOf("manifest.json", PREFERENCES, "fonts/a-$FONT", "thumbs/a-$COVER", DATABASE_NAME),
+                entries(zip).toSet(),
+            )
+            entries(zip).forEach { assertFalse(it, String(entry(zip, it), Charsets.ISO_8859_1).contains("hunter2")) }
+            assertEquals(emptyList<String>(), data("backup/work").list()?.toList())
+
+            reinstall()
+            backups.restore(target)
+            assertTrue(restartApp())
+            assertHolds("a")
+            assertFalse(restartApp())
+            assertHolds("a")
+        }
+
+    @Test
+    fun `restored folder needs access again and then gets its books back`() =
+        runBlocking {
+            Dispatchers.setMain(Dispatchers.Unconfined)
+            WorkManagerTestInitHelper.initializeTestWorkManager(app)
+            Robolectric.setupContentProvider(FakeDocuments::class.java, "org.example.documents")
+            try {
+                fill("a")
+                backups.create(target)
+                reinstall()
+                backups.restore(target)
+                restartApp()
+                val restored =
+                    db
+                        .sourceDao()
+                        .observeAll()
+                        .first()
+                        .single()
+                assertEquals(SourceState.ERROR to null, restored.state to restored.lastScanAt)
+
+                // As with the button that adds a new folder.
+                SourcesViewModel(
+                    db.sourceDao(),
+                    LocalFolders(app),
+                    ScanScheduler(app),
+                ).onFolderPicked(TREE, null).join()
+
+                assertEquals(listOf(restored.copy(state = SourceState.OK)), db.sourceDao().observeAll().first())
+                assertHolds("a")
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun `restore replaces everything at the next start and keeps a copy of what was there`() =
+        runBlocking {
+            fill("a")
+            backups.create(target)
+            reinstall()
+            fill("b")
+
+            backups.restore(target)
+            assertHolds("b", coverPath = "/data/user/10/other/files/thumbs/b-$COVER")
+
+            restartApp()
+            assertHolds("a")
+            val copy = backups.copies().single()
+            assertEquals(BackupCopy.Reason.RESTORE, copy.reason)
+
+            backups.save(copy.file, target)
+            assertEquals(entries(copy.file), entries(zip))
+
+            backups.restore(copy.file.toUri())
+            restartApp()
+            assertHolds("b")
+        }
+
+    @Test
+    fun `backup without preferences, font and covers removes those of now`() =
+        runBlocking {
+            backups.create(target)
+            fill("b")
+            backups.restore(target)
+            restartApp()
+            assertEquals(emptyList<BookEntity>(), db.bookDao().observeAll().first())
+            assertNull(preference())
+            assertEquals(listOf(0, 0), listOf("thumbs", "fonts").map { data(it).list()?.size })
+        }
+
+    @Test
+    fun `cover that is missing from the backup leaves no path`() =
+        runBlocking {
+            fill("a")
+            data("thumbs/a-$COVER").delete()
+            backups.create(target)
+            backups.restore(target)
+            restartApp()
+            assertNull(db.bookDao().get("a")?.coverPath)
+        }
+
+    private suspend fun backupOfVersion(version: Int): File {
+        older.createDatabase(version).use {
+            it.execSQL(
+                "INSERT INTO book (id, identity, type, format, title, status, addedAt, metadataLocked) " +
+                    "VALUES ('b1', 'epub:1', 'NOVEL', 'EPUB', 'Judul', 'READING', 1, 0)",
+            )
+            it.execSQL("INSERT INTO reading_progress (bookId, percent, updatedAt) VALUES ('b1', 0.5, 1)")
+        }
+        writeBackup(app, app.getDatabasePath(OLD_DATABASE), version, zip)
+        return zip
+    }
+
+    private fun assertOlderVersionIsUpgraded(version: Int) =
+        runBlocking {
+            backupOfVersion(version)
+            backups.restore(target)
+            restartApp()
+            assertEquals("Judul", db.bookDao().get("b1")?.title)
+            assertEquals(0.5, checkNotNull(db.readingProgressDao().get("b1")).percent, 0.0)
+        }
+
+    @Test
+    fun `backup of version 1 is upgraded`() = assertOlderVersionIsUpgraded(1)
+
+    @Test
+    fun `backup of version 2 is upgraded`() = assertOlderVersionIsUpgraded(2)
+
+    @Test
+    fun `backup of version 3 is upgraded`() = assertOlderVersionIsUpgraded(3)
+
+    /** The backup with each entry replaced by what [change] makes of it; null leaves it out. */
+    private fun changed(
+        backup: ByteArray,
+        extra: Map<String, ByteArray> = emptyMap(),
+        change: (name: String, content: ByteArray) -> ByteArray? = { _, content -> content },
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { target ->
+            val source = ZipInputStream(backup.inputStream())
+            val entries = generateSequence { source.nextEntry?.name }.map { it to source.readBytes() }
+            (entries.mapNotNull { (name, content) -> change(name, content)?.let { name to it } } + extra.toList())
+                .forEach { (name, content) ->
+                    target.putNextEntry(ZipEntry(name))
+                    target.write(content)
+                }
+        }
+        return out.toByteArray()
+    }
+
+    private fun changedDatabase(
+        backup: ByteArray,
+        sql: String,
+    ) = changed(backup) { name, content ->
+        if (name != DATABASE_NAME) return@changed content
+        val file = folder.newFile().apply { writeBytes(content) }
+        AndroidSQLiteDriver().open(file.path).use { it.execSQL(sql) }
+        file.readBytes()
+    }
+
+    private suspend fun refusal(content: ByteArray): UnusableBackupException {
+        zip.writeBytes(content)
+        val error = runCatching { backups.restore(target) }.exceptionOrNull()
+        assertTrue("$error", error is UnusableBackupException)
+        return error as UnusableBackupException
+    }
+
+    @Test
+    fun `backup of a newer version is refused`() =
+        runBlocking {
+            fill("a")
+            backups.create(target)
+            val good = zip.readBytes()
+            val newerFormat =
+                changed(good) { name, content ->
+                    if (name ==
+                        "manifest.json"
+                    ) {
+                        """{"format":2,"new":1,"schema":1,"app":"9","createdAt":1}""".toByteArray()
+                    } else {
+                        content
+                    }
+                }
+            // The manifest still tells the version of this app.
+            val newerSchema = changedDatabase(good, "PRAGMA user_version = ${SCHEMA_VERSION + 1}")
+
+            listOf(newerFormat, newerSchema).forEach { assertTrue(refusal(it).newer) }
+
+            assertFalse(restartApp())
+            assertHolds("a", coverPath = "/data/user/10/other/files/thumbs/a-$COVER")
+            assertEquals(emptyList<BackupCopy>(), backups.copies())
+        }
+
+    @Test
+    fun `damaged and hostile files are refused`() =
+        runBlocking {
+            fill("a")
+            backups.create(target)
+            val good = zip.readBytes()
+            val end = String(good, Charsets.ISO_8859_1).indexOf("PK\u0001\u0002")
+            val flipped = good.copyOf().also { it[end / 2] = (it[end / 2] + 1).toByte() }
+            val bad =
+                mapOf(
+                    "empty" to ByteArray(0),
+                    "text" to "no backup".toByteArray(),
+                    "other ZIP" to changed(ByteArray(0), mapOf("book.xhtml" to ByteArray(9))),
+                    "flipped bit" to flipped,
+                    "cut in half" to good.copyOf(end / 2),
+                    "cut near the end" to good.copyOf(end - 20),
+                    "no database" to changed(good) { name, content -> content.takeIf { name != DATABASE_NAME } },
+                    "no manifest" to changed(good) { name, content -> content.takeIf { name != "manifest.json" } },
+                    "path traversal" to changed(good, mapOf("fonts/../../evil.ttf" to ByteArray(9))),
+                    "absolute path" to changed(good, mapOf("/evil.ttf" to ByteArray(9))),
+                    "unknown entry" to changed(good, mapOf("fonts/evil.sh" to ByteArray(9))),
+                    "too large" to changed(good, mapOf("thumbs/ff.webp" to ByteArray(3 shl 20))),
+                    "no SQLite" to
+                        changed(good) { name, content -> if (name == DATABASE_NAME) ByteArray(4096) else content },
+                    "damaged pages" to
+                        changed(good) { name, content ->
+                            if (name == DATABASE_NAME) content.also { it.fill(7, 4096, it.size) } else content
+                        },
+                    "damaged preferences" to
+                        changed(good) { name, content -> if (name == PREFERENCES) "x".toByteArray() else content },
+                    "other tables" to changedDatabase(good, "ALTER TABLE bookmark RENAME COLUMN excerpt TO quote"),
+                    "no version" to changedDatabase(good, "PRAGMA user_version = 0"),
+                    "trigger" to
+                        changedDatabase(
+                            good,
+                            "CREATE TRIGGER t AFTER UPDATE ON book BEGIN DELETE FROM bookmark; END",
+                        ),
+                    "unknown value" to changedDatabase(good, "UPDATE book SET type = 'FILM'"),
+                )
+
+            bad.forEach { (name, content) -> assertFalse(name, refusal(content).newer) }
+
+            assertEquals(emptyList<String>(), data("backup/work").list()?.toList())
+            assertFalse(restartApp())
+            assertHolds("a", coverPath = "/data/user/10/other/files/thumbs/a-$COVER")
+            assertEquals(emptyList<BackupCopy>(), backups.copies())
+        }
+
+    @Test
+    fun `failure of the provider or the safety copy is no damage and changes nothing`() =
+        runBlocking {
+            fill("a")
+            backups.create(target)
+            provider.failure = SecurityException("revoked")
+            assertThrows(SecurityException::class.java) { runBlocking { backups.restore(target) } }
+            assertThrows(SecurityException::class.java) { runBlocking { backups.create(target) } }
+            provider.failure = null
+            // A file where the directory of the copies should be.
+            data("backup/copies").writeText("")
+            val error = assertThrows(IOException::class.java) { runBlocking { backups.restore(target) } }
+            assertFalse(error is UnusableBackupException)
+
+            assertFalse(restartApp())
+            assertHolds("a", coverPath = "/data/user/10/other/files/thumbs/a-$COVER")
+        }
+
+    @Test
+    fun `restore that was killed between two steps goes on at the next start`() =
+        runBlocking {
+            fill("a")
+            backups.create(target)
+            reinstall()
+            val waiting = data("backup/restore")
+            val database = app.getDatabasePath(DATABASE_NAME)
+            val log = File(database.path + "-wal")
+            val steps =
+                BACKED_UP_DIRECTORIES.flatMap { name ->
+                    listOf({ data(name).deleteRecursively() }, { File(waiting, name).renameTo(data(name)) })
+                } + listOf({ log.delete() }, { File(waiting, DATABASE_NAME).renameTo(database) })
+
+            for (done in 0..steps.size) {
+                fill("b")
+                backups.restore(target)
+                // As after a kill: with the log of the old database.
+                val killed = listOf(database, log).associateWith { it.readBytes() }
+                db.close()
+                killed.forEach { (file, content) -> file.writeBytes(content) }
+
+                steps.take(done).forEach { it() }
+
+                assertTrue("$done", restartApp())
+                assertHolds("a")
+                assertFalse("$done", waiting.exists())
+                reinstall()
+            }
+        }
+
+    @Test
+    fun `kill before the last step of the preparation leaves the old data`() =
+        runBlocking {
+            fill("a")
+            data("backup/work/123/data/thumbs").mkdirs()
+            assertFalse(restartApp())
+            assertHolds("a", coverPath = "/data/user/10/other/files/thumbs/a-$COVER")
+            assertFalse(data("backup/work").exists())
+        }
+
+    /** Leaves a database of [version] as a killed app does: the book is only in the log. */
+    private suspend fun killedAt(version: Int) {
+        db.close()
+        val database = app.getDatabasePath(DATABASE_NAME)
+        val old = app.getDatabasePath(OLD_DATABASE)
+        older.createDatabase(version).close()
+        AndroidSQLiteDriver().open(old.path).use {
+            assertEquals("wal", it.text("PRAGMA journal_mode = WAL"))
+            it.execSQL(
+                "INSERT INTO book (id, identity, type, format, title, status, addedAt, metadataLocked) " +
+                    "VALUES ('b1', 'epub:1', 'NOVEL', 'EPUB', 'Judul', 'READING', 1, 0)",
+            )
+            assertFalse(String(old.readBytes(), Charsets.ISO_8859_1).contains("Judul"))
+            listOf("", "-wal").forEach { part ->
+                File(old.path + part).copyTo(File(database.path + part), overwrite = true)
+            }
+        }
+        db = DatabaseModule.database(app)
+    }
+
+    @Test
+    fun `app copies its data with the log before it upgrades the database`() =
+        runBlocking {
+            data("fonts").mkdirs()
+            data("fonts/a-$FONT").writeText("a")
+            killedAt(3)
+
+            assertEquals("Judul", db.bookDao().get("b1")?.title)
+
+            val copy = backups.copies().single()
+            assertEquals(BackupCopy.Reason.UPGRADE, copy.reason)
+            val copied = folder.newFile().apply { writeBytes(entry(copy.file, DATABASE_NAME)) }
+            AndroidSQLiteDriver().open(copied.path).use {
+                assertEquals(3, it.schemaVersion())
+                assertEquals("Judul", it.text("SELECT title FROM book"))
+            }
+            assertTrue("fonts/a-$FONT" in entries(copy.file))
+
+            // Nothing to upgrade any more.
+            copy.file.delete()
+            restartApp()
+            db.bookDao().get("b1")
+            assertEquals(emptyList<BackupCopy>(), backups.copies())
+        }
+
+    @Test
+    fun `upgrade goes on when the copy fails`() =
+        runBlocking {
+            killedAt(3)
+            data("backup").writeText("a file where the directory should be")
+            assertEquals("Judul", db.bookDao().get("b1")?.title)
+        }
+
+    @Test
+    fun `only the newest copies of each reason stay`() {
+        fun keep(
+            reason: BackupCopy.Reason,
+            name: String,
+            time: Long,
+        ) = keepCopy(app, folder.newFile().apply { setLastModified(time) }, reason, name)
+
+        keep(BackupCopy.Reason.UPGRADE, "3", time = 1_000)
+        (2..5).forEach { keep(BackupCopy.Reason.RESTORE, "$it", time = it * 1_000L) }
+        // The clock was set back.
+        keep(BackupCopy.Reason.RESTORE, "6", time = 500)
+
+        assertEquals(
+            listOf("restore-5.zip", "restore-4.zip", "upgrade-3.zip", "restore-6.zip"),
+            listCopies(app).map { it.file.name },
+        )
+    }
+}

@@ -2,12 +2,12 @@ package org.coepoe.app.lembar.data
 
 import android.content.Context
 import androidx.room3.Room
-import androidx.sqlite.driver.AndroidSQLiteDriver
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import org.coepoe.app.lembar.backup.CopyBeforeUpgradeDriver
 import javax.inject.Singleton
 
 @Module
@@ -20,8 +20,8 @@ object DatabaseModule {
         @ApplicationContext context: Context,
     ): LembarDatabase =
         Room
-            .databaseBuilder<LembarDatabase>(context, "lembar.db")
-            .setDriver(AndroidSQLiteDriver())
+            .databaseBuilder<LembarDatabase>(context, DATABASE_NAME)
+            .setDriver(CopyBeforeUpgradeDriver(context))
             .addLembarMigrations()
             .build()
 

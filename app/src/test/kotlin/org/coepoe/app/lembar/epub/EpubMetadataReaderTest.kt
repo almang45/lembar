@@ -195,7 +195,7 @@ internal class FolderProvider : ContentProvider() {
     ): ParcelFileDescriptor {
         failure?.let { throw it }
         return ParcelFileDescriptor
-            .open(File(root, checkNotNull(uri.lastPathSegment)), ParcelFileDescriptor.MODE_READ_ONLY)
+            .open(File(root, checkNotNull(uri.lastPathSegment)), ParcelFileDescriptor.parseMode(mode))
             .also(opened::add)
     }
 
