@@ -50,24 +50,28 @@ class BackupScreensTest : AppScreens() {
     }
 
     @Test
-    fun `backup is saved, and a wrong file refused after the question`() {
+    fun `backup is saved to the picked document`() {
         Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = folder.root
-        File(folder.root, "wrong").writeText("no backup")
         ActivityScenario.launch(MainActivity::class.java).use {
             click("Settings")
             click("Back up")
             it.pick(Intent.ACTION_CREATE_DOCUMENT, "backup.zip")
             awaitText("Backup saved and checked. A cloud folder may still be uploading it.")
             assertTrue(File(folder.root, "backup.zip").length() > 0)
+        }
+    }
 
+    @Test
+    fun `wrong file is refused after the question`() {
+        Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = folder.root
+        File(folder.root, "wrong").writeText("no backup")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Settings")
             click("Restore")
             it.pick(Intent.ACTION_OPEN_DOCUMENT, "wrong")
             awaitText("Replace everything?")
             compose.onNodeWithText("Replace").performClick()
-            val refusal = "This file is damaged or is no backup of Lembar. Nothing was changed."
-            awaitText(refusal)
-            // A snackbar that is open when its activity ends breaks the swipes of LibraryScreensTest, which runs next.
-            compose.waitUntilDoesNotExist(hasText(refusal), TIMEOUT_MS)
+            awaitText("This file is damaged or is no backup of Lembar. Nothing was changed.")
         }
     }
 

@@ -1,5 +1,6 @@
 package org.coepoe.app.lembar.ui
 
+import android.os.Looper
 import android.webkit.WebView
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
@@ -26,9 +27,11 @@ import org.coepoe.app.lembar.epub.epub
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
+import org.junit.rules.ExternalResource
 import org.junit.rules.TemporaryFolder
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -61,6 +64,17 @@ open class LaidOutWebView : ShadowWebView() {
 // The real application and activity: navigation, Hilt and the database together.
 @Config(application = LembarApp::class, qualifiers = "w400dp-h2000dp")
 open class AppScreens {
+    /**
+     * Compose has one dispatcher for all tests. What it has posted when a test ends, Robolectric drops, and then it
+     * waits for that in every later test, where no frames move the clock any more. Must be around [compose], at whose
+     * end a snackbar that is still open posts something.
+     */
+    @get:Rule(order = Rule.DEFAULT_ORDER - 1)
+    val drained =
+        object : ExternalResource() {
+            override fun after() = shadowOf(Looper.getMainLooper()).idle()
+        }
+
     @get:Rule
     val compose = createEmptyComposeRule()
 
