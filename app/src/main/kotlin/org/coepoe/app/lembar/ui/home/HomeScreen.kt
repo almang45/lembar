@@ -67,6 +67,16 @@ private fun LazyListScope.shelves(
     onOpenDetails: (id: String) -> Unit,
     onOpenSources: () -> Unit,
 ) {
+    if (state.folderLost) {
+        item {
+            Column(Modifier.padding(16.dp)) {
+                Text(stringResource(R.string.home_folder_lost), color = MaterialTheme.colorScheme.error)
+                Button(onClick = onOpenSources, modifier = Modifier.padding(top = 16.dp)) {
+                    Text(stringResource(R.string.reader_open_sources))
+                }
+            }
+        }
+    }
     // Every book is in the last list, so when it is empty the library is too.
     if (state.recentlyAdded.isEmpty()) {
         item {

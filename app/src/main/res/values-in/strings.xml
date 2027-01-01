@@ -138,4 +138,25 @@
     <string name="edit_save">Simpan</string>
     <string name="edit_error_cover">Gambar itu tidak bisa dipakai sebagai sampul.</string>
     <string name="edit_error_no_picker">Perangkat ini tidak punya pemilih gambar.</string>
+    <string name="home_folder_lost">Sebagian folder tidak bisa dibuka. Beri izin ulang di Sumber. Buku dan progres tetap tersimpan.</string>
+    <string name="backup_title">Cadangan</string>
+    <string name="backup_hint">Satu file berisi pustaka, posisi baca, penanda, setelan, font impor, dan sampul. File bukunya tidak ikut. Isinya tidak dienkripsi: judul buku, nama folder, dan teks penanda bisa dibaca siapa pun yang mendapat file itu.</string>
+    <string name="backup_create">Cadangkan</string>
+    <string name="backup_restore">Pulihkan</string>
+    <string name="backup_copies">Salinan di dalam app</string>
+    <string name="backup_copies_hint">Dibuat otomatis oleh Lembar, dan hanya beberapa yang terakhir disimpan. Salinan ini hilang kalau app dihapus, jadi simpan yang penting di tempat lain.</string>
+    <string name="backup_copy_restore">Sebelum pemulihan</string>
+    <string name="backup_copy_upgrade">Sebelum pembaruan app</string>
+    <string name="backup_copy_details">%1$s · %2$s</string>
+    <string name="backup_save">Simpan</string>
+    <string name="backup_named">%1$s: %2$s, %3$s</string>
+    <string name="backup_replace_title">Timpa semuanya?</string>
+    <string name="backup_replace_text">Semua data di Lembar diganti dengan isi cadangan: pustaka, posisi baca, penanda, setelan, font, dan sampul. Data yang sekarang disalin dulu, lalu app dimulai ulang. Di instalasi baru, izin folder harus diberikan lagi.</string>
+    <string name="backup_replace">Timpa</string>
+    <string name="backup_running">Mohon tunggu…</string>
+    <string name="backup_saved">Cadangan tersimpan.</string>
+    <string name="backup_save_failed">Cadangan gagal disimpan. Periksa ruang kosong, lalu coba lagi.</string>
+    <string name="backup_restore_failed">Cadangan gagal dipulihkan. Tidak ada yang berubah. Periksa ruang kosong, lalu coba lagi.</string>
+    <string name="backup_unusable">File ini rusak atau bukan cadangan Lembar. Tidak ada yang berubah.</string>
+    <string name="backup_newer">Cadangan ini dari versi Lembar yang lebih baru. Perbarui app dulu. Tidak ada yang berubah.</string>
 </resources>
