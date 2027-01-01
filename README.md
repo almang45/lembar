@@ -139,6 +139,14 @@ Untuk memperbarui buku, timpa file dengan nama yang sama. Pilih satu opsi per fo
 - Syncthing menulis ke file sementara `.syncthing.<nama>.tmp` dan baru mengganti namanya setelah lengkap. Lembar melewati file itu, jadi buku baru muncul setelah sinkronisasi selesai; tunggu **Up to Date**, lalu **Pindai**.
 - `adb push` dan MTP bisa menulis langsung ke nama akhir, jadi file yang baru tersalin sebagian bisa gagal dibaca. Tunggu salinan selesai, lalu **Pindai**.
 
+## Cadangan
+
+**Setelan** → **Cadangan** → **Cadangkan** menyimpan satu file ZIP di tempat yang dipilih: database (pustaka, posisi baca, penanda, perubahan metadata, daftar folder, file yang diabaikan), setelan, font impor, dan sampul. Buku, izin folder, dan rahasia tidak ikut. File ini tidak dienkripsi.
+
+**Pulihkan** menimpa semua data setelah konfirmasi, lalu app dimulai ulang. Cadangan dari versi lama dimigrasikan; cadangan dari versi yang lebih baru, atau file yang rusak, ditolak tanpa mengubah apa pun. Di instalasi baru, buka **Sumber** dan beri izin ulang untuk folder yang sama.
+
+Lembar juga membuat salinan sendiri sebelum pemulihan dan sebelum migrasi skema, masing-masing 3 yang terakhir, di `files/backup/copies`. Salinan itu hilang kalau app dihapus: simpan dulu lewat layar yang sama sebelum turun versi.
+
 ## Arti kata dan jaringan
 
 Di buku dengan tata letak biasa (bukan fixed layout), menu seleksi teks berisi **Arti**, **Terjemahkan** (hanya kalau Google Translate terpasang), **Salin**, dan **Bagikan**.
