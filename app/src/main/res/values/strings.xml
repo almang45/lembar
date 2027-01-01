@@ -162,4 +162,6 @@
     <string name="backup_restore_failed">The backup could not be restored. Nothing was changed. Check the free space and try again.</string>
     <string name="backup_unusable">This file is damaged or is no backup of Lembar. Nothing was changed.</string>
     <string name="backup_newer">This backup comes from a newer version of Lembar. Update the app first. Nothing was changed.</string>
+    <string name="backup_undone">The backup could not be restored. Your data from before is back, and nothing was changed.</string>
+    <string name="ok">OK</string>
 </resources>

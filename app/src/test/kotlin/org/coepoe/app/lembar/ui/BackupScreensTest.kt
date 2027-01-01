@@ -2,6 +2,7 @@ package org.coepoe.app.lembar.ui
 
 import android.app.Activity
 import android.content.Intent
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,14 +14,17 @@ import org.coepoe.app.lembar.data.SourceKind
 import org.coepoe.app.lembar.data.SourceState
 import org.coepoe.app.lembar.epub.FolderProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.io.File
 
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 class BackupScreensTest : AppScreens() {
     private fun ActivityScenario<MainActivity>.pick(
@@ -51,8 +55,24 @@ class BackupScreensTest : AppScreens() {
             it.pick(Intent.ACTION_OPEN_DOCUMENT, "wrong")
             awaitText("Replace everything?")
             compose.onNodeWithText("Replace").performClick()
-            awaitText("This file is damaged or is no backup of Lembar. Nothing was changed.")
+            val refusal = "This file is damaged or is no backup of Lembar. Nothing was changed."
+            awaitText(refusal)
+            // A snackbar that is open when its activity ends breaks the swipes of LibraryScreensTest, which runs next.
+            compose.waitUntilDoesNotExist(hasText(refusal), TIMEOUT_MS)
         }
+    }
+
+    @Test
+    fun `start tells once that a restore was undone`() {
+        val mark = File(RuntimeEnvironment.getApplication().filesDir, "backup/failed")
+        checkNotNull(mark.parentFile).mkdirs()
+        mark.createNewFile()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitText("The backup could not be restored. Your data from before is back, and nothing was changed.")
+            click("OK")
+            compose.waitUntilDoesNotExist(hasText("OK"), TIMEOUT_MS)
+        }
+        assertFalse(mark.exists())
     }
 
     @Test

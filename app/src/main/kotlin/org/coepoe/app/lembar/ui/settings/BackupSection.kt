@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -35,6 +36,8 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.coepoe.app.lembar.R
 import org.coepoe.app.lembar.backup.BackupCopy
+import org.coepoe.app.lembar.backup.dismissRestoreFailure
+import org.coepoe.app.lembar.backup.hasRestoreFailed
 import java.io.File
 import java.time.LocalDate
 
@@ -158,3 +161,20 @@ private fun ReplaceDialog(
     title = { Text(stringResource(R.string.backup_replace_title)) },
     text = { Text(stringResource(R.string.backup_replace_text)) },
 )
+
+/** After a restart that had to put the old data back. */
+@Composable
+internal fun RestoreFailedDialog() {
+    val context = LocalContext.current
+    var failed by remember { mutableStateOf(hasRestoreFailed(context)) }
+    if (!failed) return
+    val dismiss = {
+        dismissRestoreFailure(context)
+        failed = false
+    }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.ok)) } },
+        text = { Text(stringResource(R.string.backup_undone)) },
+    )
+}

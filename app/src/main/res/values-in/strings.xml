@@ -159,4 +159,6 @@
     <string name="backup_restore_failed">Cadangan gagal dipulihkan. Tidak ada yang berubah. Periksa ruang kosong, lalu coba lagi.</string>
     <string name="backup_unusable">File ini rusak atau bukan cadangan Lembar. Tidak ada yang berubah.</string>
     <string name="backup_newer">Cadangan ini dari versi Lembar yang lebih baru. Perbarui app dulu. Tidak ada yang berubah.</string>
+    <string name="backup_undone">Cadangan gagal dipulihkan. Data sebelumnya sudah dikembalikan, tidak ada yang berubah.</string>
+    <string name="ok">Oke</string>
 </resources>

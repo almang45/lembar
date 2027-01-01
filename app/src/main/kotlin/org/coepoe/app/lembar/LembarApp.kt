@@ -14,12 +14,12 @@ private const val LOG_FILE_MAX_BYTES = 1L shl 20
 
 @HiltAndroidApp
 class LembarApp : Application() {
-    private var restored = false
+    private var restore = Result.success(false)
 
     // Not in onCreate: WorkManager starts before it, and its scan opens the database.
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
-        restored = finishRestore(this)
+        restore = finishRestore(this)
     }
 
     override fun onCreate() {
@@ -32,6 +32,8 @@ class LembarApp : Application() {
             ),
         )
         Timber.i("app started %s", BuildConfig.VERSION_NAME)
-        if (restored) Timber.i("restore finished")
+        restore
+            .onSuccess { if (it) Timber.i("restore finished") }
+            .onFailure { Timber.e("restore undone: %s", it.javaClass.simpleName) }
     }
 }

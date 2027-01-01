@@ -70,6 +70,7 @@ private val TREE: Uri = DocumentsContract.buildTreeDocumentUri("org.example.docu
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
+@Suppress("LargeClass") // Its tests share the setup of a whole install.
 class BackupsTest {
     @get:Rule
     val folder = TemporaryFolder()
@@ -188,7 +189,7 @@ class BackupsTest {
 
     private fun restartApp(): Boolean {
         db.close()
-        val restored = finishRestore(app)
+        val restored = finishRestore(app).getOrThrow()
         db = DatabaseModule.database(app)
         return restored
     }
@@ -475,34 +476,106 @@ class BackupsTest {
             assertHolds("a", coverPath = "/data/user/10/other/files/thumbs/a-$COVER")
         }
 
+    /** Like a kill, this is not caught anywhere. */
+    private class Killed : Error()
+
+    /** Has the moves with the numbers in [errors], from 0, fail; returns the result and how many moves were begun. */
+    private fun finishWith(vararg errors: Pair<Int, Throwable>): Pair<Result<Boolean>?, Int> {
+        var moves = 0
+        val result =
+            try {
+                finishRestore(app) { file, target ->
+                    val error = errors.toMap()[moves++]
+                    if (error != null) throw error
+                    moveTo(file, target)
+                }
+            } catch (_: Killed) {
+                null
+            }
+        return result to moves
+    }
+
     @Test
-    fun `restore that was killed between two steps goes on at the next start`() =
+    fun `restore ends complete after a kill and undone after a failure at any step`() =
         runBlocking {
             fill("a")
             backups.create(target)
             reinstall()
-            val waiting = data("backup/restore")
+            fill("b")
+            backups.restore(target)
             val database = app.getDatabasePath(DATABASE_NAME)
             val log = File(database.path + "-wal")
-            val steps =
-                BACKED_UP_DIRECTORIES.flatMap { name ->
-                    listOf({ data(name).deleteRecursively() }, { File(waiting, name).renameTo(data(name)) })
-                } + listOf({ log.delete() }, { File(waiting, DATABASE_NAME).renameTo(database) })
+            // As after a kill: the old data is partly in the log.
+            val killed = listOf(database, log).associateWith { it.readBytes() }
+            assertTrue(log.length() > 0)
+            db.close()
+            killed.forEach { (file, content) -> file.writeBytes(content) }
+            val places = listOf(app.filesDir, checkNotNull(database.parentFile))
+            val saved = places.associateWith { place -> folder.newFolder().also { place.copyRecursively(it, true) } }
 
-            for (done in 0..steps.size) {
-                fill("b")
-                backups.restore(target)
-                // As after a kill: with the log of the old database.
-                val killed = listOf(database, log).associateWith { it.readBytes() }
+            fun reset() {
                 db.close()
-                killed.forEach { (file, content) -> file.writeBytes(content) }
+                saved.forEach { (place, copy) ->
+                    place.deleteRecursively()
+                    copy.copyRecursively(place)
+                }
+            }
 
-                steps.take(done).forEach { it() }
+            suspend fun assertEnd(
+                step: String,
+                name: String,
+                result: Result<Boolean>?,
+            ) {
+                assertEquals(step, name == "a", result?.getOrNull() == true)
+                assertEquals(step, name == "b", hasRestoreFailed(app))
+                assertEquals(
+                    step,
+                    listOf("copies"),
+                    data("backup").list()?.toList().orEmpty() - listOf("work", "failed"),
+                )
+                db = DatabaseModule.database(app)
+                if (name == "a") assertHolds("a") else assertHolds("b", "/data/user/10/other/files/thumbs/b-$COVER")
+            }
 
-                assertTrue("$done", restartApp())
+            reset()
+            val (done, steps) = finishWith()
+            assertEnd("no error", "a", done)
+            // Two for each of 4 parts, one for the log, and the last one clears up.
+            assertTrue("$steps", steps >= 10)
+
+            for (step in 0 until steps) {
+                reset()
+                assertNull(finishWith(step to Killed()).first.takeIf { step < steps - 1 })
+                assertEnd("killed at $step", "a", finishRestore(app))
+            }
+            for (step in 0 until steps - 1) {
+                reset()
+                val (undone, all) = finishWith(step to IOException("step"))
+                assertEnd("failed at $step", "b", undone)
+                // From the move that turns it around.
+                for (next in step + 1 until all) {
+                    reset()
+                    assertNull(finishWith(step to IOException("step"), next to Killed()).first)
+                    val turned = next > step + 1
+                    assertEnd("failed at $step, killed at $next", if (turned) "b" else "a", finishRestore(app))
+                }
+            }
+        }
+
+    @Test
+    fun `old data that cannot be deleted does not stop a restore`() =
+        runBlocking {
+            fill("a")
+            backups.create(target)
+            backups.restore(target)
+            val locked = data("thumbs/locked").apply { mkdir() }
+            File(locked, "x").writeText("x")
+            locked.setWritable(false)
+            try {
+                repeat(2) { assertEquals(it == 0, restartApp()) }
                 assertHolds("a")
-                assertFalse("$done", waiting.exists())
-                reinstall()
+            } finally {
+                data("backup/work").walk().forEach { it.setWritable(true) }
             }
         }
 

@@ -4,34 +4,6 @@ import android.content.Context
 import org.coepoe.app.lembar.data.DATABASE_NAME
 import java.io.File
 import java.io.IOException
-import java.nio.channels.FileChannel
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
-
-private fun backupDirectory(context: Context) = File(context.filesDir, "backup")
-
-/** Holds a complete and checked restore that waits for the next start; its mere existence decides that it happens. */
-private fun waitingRestore(context: Context) = File(backupDirectory(context), "restore")
-
-private fun workDirectory(context: Context) = File(backupDirectory(context), "work")
-
-internal fun copyDirectory(context: Context) = File(backupDirectory(context), "copies")
-
-/** Gives [block] an empty directory on the same file system as the data, so that files can be renamed out of it. */
-internal inline fun <T> withWorkDirectory(
-    context: Context,
-    block: (File) -> T,
-): T {
-    val parent = workDirectory(context).toPath()
-    Files.createDirectories(parent)
-    val directory = Files.createTempDirectory(parent, null).toFile()
-    try {
-        return block(directory)
-    } finally {
-        directory.deleteRecursively()
-    }
-}
 
 /** From here on, [data] replaces the current data at the next start: [finishRestore]. */
 internal fun commitRestore(
@@ -43,40 +15,119 @@ internal fun commitRestore(
 }
 
 /**
- * Puts the data of [commitRestore] in place; returns whether there was any. Must run before anything opens the
- * database, the preferences, the fonts or the covers.
+ * Puts the data of [commitRestore] in place: true when it did, false when none was waiting, and a failure when a step
+ * did not work and the old data is back. Must run before anything opens the database, the preferences, the fonts or
+ * the covers.
  *
- * It only deletes and renames, so a full disk does not matter, and what has been moved is gone from the waiting
- * restore: after a kill at any point, the next start goes on with the rest. An error is thrown on purpose, as the app
- * must not run with a mix of old and new data.
+ * It only renames, so a full disk does not matter. Where each part is tells how far it got, so after a kill at any
+ * point the next start goes on, forwards or backwards. The old data is deleted last, when nothing depends on it.
+ *
+ * shortcut: throws when putting the old data back fails as well, as the app must not run with a mix, and tries again
+ * at the next start; add a rescue screen if that ever happens to somebody.
+ *
+ * @param move replaced by tests only
  */
-internal fun finishRestore(context: Context): Boolean {
+@Suppress("TooGenericExceptionCaught")
+internal fun finishRestore(
+    context: Context,
+    move: (file: File, target: File) -> Unit = ::moveTo,
+): Result<Boolean> {
     // What a killed process left behind.
     workDirectory(context).deleteRecursively()
+    val undone = undoneRestore(context)
     val waiting = waitingRestore(context)
-    if (!waiting.exists()) return false
-    BACKED_UP_DIRECTORIES.map { File(waiting, it) }.filter { it.exists() }.forEach {
-        val current = File(context.filesDir, it.name)
-        if (!current.deleteRecursively()) throw IOException("cannot delete ${it.name}")
-        moveTo(it, current)
+    return when {
+        undone.exists() -> {
+            undo(context, IOException("killed while undoing"), move)
+        }
+
+        !waiting.exists() -> {
+            Result.success(false)
+        }
+
+        else -> {
+            try {
+                currentData(context).forEach { replace(it, waiting, move) }
+                dismissRestoreFailure(context)
+                discard(context, waiting, move)
+                Result.success(true)
+            } catch (e: Exception) {
+                // From here on, also the next start goes backwards.
+                move(waiting, undone)
+                undo(context, e, move)
+            }
+        }
     }
-    val database = File(waiting, DATABASE_NAME)
-    if (database.exists()) {
-        val current = context.getDatabasePath(DATABASE_NAME)
-        // First: SQLite would apply the log of the old database to the new one.
-        listOf("-wal", "-shm", "-journal").forEach { Files.deleteIfExists(File(current.path + it).toPath()) }
-        moveTo(database, current)
-    }
-    waiting.deleteRecursively()
-    return true
 }
 
-internal fun File.sync() = FileChannel.open(toPath(), StandardOpenOption.WRITE).use { it.force(true) }
+/** Each part of the data: a file or directory, followed by the files that SQLite keeps beside it. */
+private fun currentData(context: Context): List<List<File>> {
+    val database = context.getDatabasePath(DATABASE_NAME).path
+    return BACKED_UP_DIRECTORIES.map { listOf(File(context.filesDir, it)) } +
+        listOf(listOf("", "-wal", "-shm", "-journal").map { File(database + it) })
+}
 
-internal fun moveTo(
+private fun previous(
+    restore: File,
     file: File,
-    target: File,
+) = File(restore, "previous/${file.name}")
+
+/** A part that is no longer in [waiting] is in place. */
+private fun replace(
+    part: List<File>,
+    waiting: File,
+    move: (File, File) -> Unit,
 ) {
-    Files.createDirectories(checkNotNull(target.parentFile).toPath())
-    Files.move(file.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    val new = File(waiting, part.first().name)
+    if (!new.exists()) return
+    part.filter { it.exists() }.forEach { move(it, previous(waiting, it)) }
+    move(new, part.first())
+}
+
+/** The reverse of [replace], whether that did all, some or nothing for this part. */
+private fun putBack(
+    part: List<File>,
+    undone: File,
+    move: (File, File) -> Unit,
+) {
+    val new = File(undone, part.first().name)
+    if (!new.exists()) move(part.first(), new)
+    part.filter { previous(undone, it).exists() }.forEach { move(previous(undone, it), it) }
+}
+
+private fun undo(
+    context: Context,
+    cause: Exception,
+    move: (File, File) -> Unit,
+): Result<Boolean> {
+    val undone = undoneRestore(context)
+    currentData(context).forEach { putBack(it, undone, move) }
+    try {
+        failureMark(context).createNewFile()
+    } catch (_: IOException) {
+        // The data is back; only the notice is lost.
+    }
+    discard(context, undone, move)
+    return Result.failure(cause)
+}
+
+/** Deletes [restore], which is done with. What cannot be deleted stays in the work directory until a later start. */
+@Suppress("TooGenericExceptionCaught")
+private fun discard(
+    context: Context,
+    restore: File,
+    move: (File, File) -> Unit,
+) {
+    try {
+        withWorkDirectory(context) { move(restore, File(it, "done")) }
+    } catch (_: Exception) {
+        // All of its parts are settled, so the next start finds nothing to do and comes here again.
+    }
+}
+
+/** Whether a restore was undone and the user does not know yet. */
+internal fun hasRestoreFailed(context: Context) = failureMark(context).exists()
+
+internal fun dismissRestoreFailure(context: Context) {
+    failureMark(context).delete()
 }
