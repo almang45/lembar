@@ -5,11 +5,14 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.room3.testing.MigrationTestHelper
+import androidx.room3.withWriteTransaction
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,6 +23,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -54,9 +59,13 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
+import java.io.RandomAccessFile
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
@@ -107,11 +116,14 @@ class BackupsTest {
 
     private suspend fun preference() = onPreferences { it.data.first()[THEME] }
 
-    private suspend fun <T> onPreferences(block: suspend (DataStore<Preferences>) -> T): T {
+    private suspend fun <T> onPreferences(
+        file: File = data(PREFERENCES),
+        block: suspend (DataStore<Preferences>) -> T,
+    ): T {
         val job = Job()
         try {
             return block(
-                PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { data(PREFERENCES) },
+                PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { file },
             )
         } finally {
             job.cancelAndJoin()
@@ -308,7 +320,7 @@ class BackupsTest {
         }
 
     @Test
-    fun `cover that is missing from the backup leaves no path`() =
+    fun `cover that is missing from the backup is made by the next scan`() =
         runBlocking {
             fill("a")
             data("thumbs/a-$COVER").delete()
@@ -316,6 +328,15 @@ class BackupsTest {
             backups.restore(target)
             restartApp()
             assertNull(db.bookDao().get("a")?.coverPath)
+            val source =
+                db
+                    .sourceDao()
+                    .observeAll()
+                    .first()
+                    .single()
+                    .id
+            val location = db.bookLocationDao().forSource(source).single()
+            assertEquals(null to null, location.size to location.lastModified)
         }
 
     private suspend fun backupOfVersion(version: Int): File {
@@ -369,12 +390,21 @@ class BackupsTest {
 
     private fun changedDatabase(
         backup: ByteArray,
-        sql: String,
+        vararg sql: String,
     ) = changed(backup) { name, content ->
         if (name != DATABASE_NAME) return@changed content
         val file = folder.newFile().apply { writeBytes(content) }
-        AndroidSQLiteDriver().open(file.path).use { it.execSQL(sql) }
+        AndroidSQLiteDriver().open(file.path).use { db -> sql.forEach { db.execSQL(it) } }
         file.readBytes()
+    }
+
+    private suspend fun changedPreferences(
+        backup: ByteArray,
+        change: (MutablePreferences) -> Unit,
+    ): ByteArray {
+        val file = File(folder.newFolder(), "changed.preferences_pb")
+        onPreferences(file) { store -> store.edit { change(it) } }
+        return changed(backup) { name, content -> if (name == PREFERENCES) file.readBytes() else content }
     }
 
     private suspend fun refusal(content: ByteArray): UnusableBackupException {
@@ -447,6 +477,17 @@ class BackupsTest {
                             good,
                             "CREATE TRIGGER t AFTER UPDATE ON book BEGIN DELETE FROM bookmark; END",
                         ),
+                    "trigger in capitals" to
+                        changedDatabase(
+                            good,
+                            "CREATE TRIGGER t AFTER UPDATE ON book BEGIN DELETE FROM bookmark; END",
+                            "PRAGMA writable_schema = ON",
+                            "UPDATE sqlite_master SET type = 'TRIGGER' WHERE type = 'trigger'",
+                        ),
+                    "switch that is a text" to
+                        changedPreferences(good) { it[stringPreferencesKey("reader_scroll")] = "x" },
+                    "text that is a switch" to
+                        changedPreferences(good) { it[booleanPreferencesKey("reader_typography_b1")] = true },
                     "unknown value" to changedDatabase(good, "UPDATE book SET type = 'FILM'"),
                 )
 
@@ -474,6 +515,121 @@ class BackupsTest {
 
             assertFalse(restartApp())
             assertHolds("a", coverPath = "/data/user/10/other/files/thumbs/a-$COVER")
+        }
+
+    @Test
+    fun `existing document survives when nothing can be written`() =
+        runBlocking {
+            zip.writeText("an earlier backup")
+            provider.failure = FileNotFoundException("offline")
+            assertThrows(FileNotFoundException::class.java) { runBlocking { backups.create(target) } }
+            provider.failure = null
+            assertThrows(FileNotFoundException::class.java) {
+                runBlocking { backups.save(data("backup/copies/gone.zip"), target) }
+            }
+            assertEquals("an earlier backup", zip.readText())
+        }
+
+    @Test
+    fun `provider that loses what it took is a failure`() =
+        runBlocking {
+            provider.lostWrites = folder.newFile()
+            zip.writeText("an earlier backup")
+            assertThrows(IncompleteBackupException::class.java) { runBlocking { backups.create(target) } }
+            assertTrue(zip.exists())
+
+            // As the picker makes a new document.
+            zip.writeText("")
+            val error = assertThrows(IOException::class.java) { runBlocking { backups.create(target) } }
+            assertFalse(error is IncompleteBackupException)
+            assertFalse(zip.exists())
+        }
+
+    @Test
+    fun `provider that does not let the backup be read is no failure`() =
+        runBlocking {
+            assertTrue(backups.create(target))
+            provider.readFailure = SecurityException("write only")
+            assertFalse(backups.create(target))
+            provider.readFailure = null
+            backups.restore(target)
+        }
+
+    @Test
+    fun `damaged database is not backed up but can be replaced`() =
+        runBlocking {
+            fill("a")
+            backups.create(target)
+            db.close()
+            val file = app.getDatabasePath(DATABASE_NAME)
+            val page =
+                AndroidSQLiteDriver().open(file.path).use {
+                    it.text("PRAGMA journal_mode = DELETE")
+                    val index = "SELECT rootpage FROM sqlite_master WHERE name = 'index_bookmark_bookId'"
+                    val size = checkNotNull(it.text("PRAGMA page_size")).toLong()
+                    (checkNotNull(it.text(index)).toLong() - 1) * size
+                }
+            // No entries in the index, while the table has one.
+            RandomAccessFile(file, "rw").use {
+                it.seek(page + 3)
+                it.write(ByteArray(2))
+            }
+            db = DatabaseModule.database(app)
+
+            val other = "content://org.example.files/other.zip".toUri()
+            assertThrows(DamagedDatabaseException::class.java) { runBlocking { backups.create(other) } }
+            assertFalse(File(folder.root, "other.zip").exists())
+
+            backups.restore(target)
+            restartApp()
+            assertHolds("a")
+            assertEquals(1, backups.copies().size)
+        }
+
+    @Test
+    fun `backup that does not fit in the memory is refused`() {
+        val stream =
+            object : InputStream() {
+                override fun read(): Int = throw OutOfMemoryError()
+
+                override fun read(
+                    buffer: ByteArray,
+                    offset: Int,
+                    length: Int,
+                ): Int = throw OutOfMemoryError()
+            }
+        shadowOf(app.contentResolver).registerInputStream(target, stream)
+        assertThrows(UnusableBackupException::class.java) { runBlocking { backups.restore(target) } }
+    }
+
+    @Test
+    fun `backup during writes holds only whole transactions`() =
+        runBlocking {
+            var written = 0
+            val writer =
+                launch(Dispatchers.IO) {
+                    while (isActive) {
+                        val id = "b${written++}"
+                        db.withWriteTransaction {
+                            db.bookDao().insert(BookEntity(id, id, BookType.NOVEL, BookFormat.EPUB, id, addedAt = 1))
+                            db.readingProgressDao().upsert(ReadingProgressEntity(id, percent = 0.5, updatedAt = 1))
+                        }
+                    }
+                }
+            val counts =
+                List(10) {
+                    backups.create(target)
+                    val copy = folder.newFile().apply { writeBytes(entry(zip, DATABASE_NAME)) }
+                    AndroidSQLiteDriver().open(copy.path).use {
+                        assertEquals("ok", it.text("PRAGMA integrity_check"))
+                        val books = it.text("SELECT COUNT(*) FROM book")
+                        assertEquals(books, it.text("SELECT COUNT(*) FROM reading_progress"))
+                        checkNotNull(books).toInt()
+                    }
+                }
+            writer.cancelAndJoin()
+            assertEquals(counts.sorted(), counts)
+            assertTrue("$counts", counts.last() > counts.first())
         }
 
     /** Like a kill, this is not caught anywhere. */

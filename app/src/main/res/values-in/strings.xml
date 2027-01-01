@@ -154,11 +154,14 @@
     <string name="backup_replace_text">Semua data di Lembar diganti dengan isi cadangan: pustaka, posisi baca, penanda, setelan, font, dan sampul. Data yang sekarang disalin dulu, lalu app dimulai ulang. Di instalasi baru, izin folder harus diberikan lagi.</string>
     <string name="backup_replace">Timpa</string>
     <string name="backup_running">Mohon tunggu…</string>
-    <string name="backup_saved">Cadangan tersimpan.</string>
+    <string name="backup_saved">Cadangan tersimpan dan sudah dicek. Folder cloud mungkin masih mengunggahnya.</string>
     <string name="backup_save_failed">Cadangan gagal disimpan. Periksa ruang kosong, lalu coba lagi.</string>
     <string name="backup_restore_failed">Cadangan gagal dipulihkan. Tidak ada yang berubah. Periksa ruang kosong, lalu coba lagi.</string>
     <string name="backup_unusable">File ini rusak atau bukan cadangan Lembar. Tidak ada yang berubah.</string>
     <string name="backup_newer">Cadangan ini dari versi Lembar yang lebih baru. Perbarui app dulu. Tidak ada yang berubah.</string>
+    <string name="backup_saved_unchecked">Cadangan sudah diserahkan, tetapi tidak bisa dibaca ulang. Cek file itu di sana sebelum mengandalkannya.</string>
+    <string name="backup_incomplete">Pencadangan gagal, dan file yang dipilih sekarang bukan cadangan yang bisa dipakai. Simpan ke file lain.</string>
+    <string name="backup_database_damaged">Database pustaka rusak, jadi cadangan tidak dibuat. Cadangan lama tetap bisa dipulihkan.</string>
     <string name="backup_undone">Cadangan gagal dipulihkan. Data sebelumnya sudah dikembalikan, tidak ada yang berubah.</string>
     <string name="ok">Oke</string>
 </resources>

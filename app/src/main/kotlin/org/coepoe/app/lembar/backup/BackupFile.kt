@@ -52,6 +52,14 @@ internal class UnusableBackupException(
     val newer: Boolean = false,
 ) : IOException()
 
+/** The database of the app itself is damaged, so that a backup of it would be refused. */
+internal class DamagedDatabaseException : IOException()
+
+/** The document that was to hold a backup is there, but not usable. */
+internal class IncompleteBackupException(
+    cause: Exception,
+) : IOException(cause)
+
 internal fun requireUsable(
     usable: Boolean,
     newer: Boolean = false,

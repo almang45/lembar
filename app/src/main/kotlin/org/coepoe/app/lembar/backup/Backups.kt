@@ -3,11 +3,11 @@ package org.coepoe.app.lembar.backup
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteDiskIOException
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteFullException
 import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.datastore.core.CorruptionException
 import androidx.room3.withWriteTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -28,7 +28,7 @@ import javax.inject.Inject
 
 /**
  * Backups as one ZIP file each: the database, the preferences, the imported font and the covers; no books, grants or
- * secrets. Every function throws when it fails, and then has changed nothing.
+ * secrets. Every function throws when it fails, and then has not changed the data of the app.
  */
 class Backups
     @Inject
@@ -39,23 +39,24 @@ class Backups
     ) {
         private val resolver = context.contentResolver
 
-        /** Writes a new backup to the document [target]. */
+        /** Writes a new backup to the document [target]; returns whether it could be read back. */
         suspend fun create(target: Uri) =
             withContext(Dispatchers.IO) {
                 withWorkDirectory(context) { directory ->
                     val backup = File(directory, "backup.zip")
-                    pack(directory, backup)
-                    write(backup, target)
+                    if (!pack(directory, backup, onlySound = true)) throw DamagedDatabaseException()
+                    writeDocument(resolver, folders, backup, target)
                 }
             }
 
         /** The copies that the app made by itself, the newest first. */
         suspend fun copies(): List<BackupCopy> = withContext(Dispatchers.IO) { listCopies(context) }
 
+        /** As [create], with a [copy] that is there already. */
         suspend fun save(
             copy: File,
             target: Uri,
-        ) = withContext(Dispatchers.IO) { write(copy, target) }
+        ) = withContext(Dispatchers.IO) { writeDocument(resolver, folders, copy, target) }
 
         /**
          * Checks the backup at [source], copies the current data, and has the next start of the process replace it. So
@@ -68,8 +69,10 @@ class Backups
                     val backup = resolver.openInputStream(source) ?: throw IOException("the provider gave no file")
                     backup.use { unpack(it, data) }
                     val current = File(directory, "current.zip")
-                    pack(directory, current)
-                    keepCopy(context, current, BackupCopy.Reason.RESTORE, "${System.currentTimeMillis()}")
+                    // Also when damaged: else a damaged database could never be replaced.
+                    if (pack(directory, current, onlySound = false)) {
+                        keepCopy(context, current, BackupCopy.Reason.RESTORE, "${System.currentTimeMillis()}")
+                    }
                     commitRestore(context, data)
                 }
             }
@@ -85,14 +88,25 @@ class Backups
             }
         }
 
+        /** False, without a [target], when the database cannot be read or, with [onlySound], is damaged. */
         private suspend fun pack(
             directory: File,
             target: File,
-        ) {
+            onlySound: Boolean,
+        ): Boolean {
             val copy = File(directory, DATABASE_NAME)
-            // The transaction keeps every writer out, and only a commit moves the log into the database.
-            db.withWriteTransaction { copyDatabaseFiles(context.getDatabasePath(DATABASE_NAME), copy) }
-            writeBackup(context, copy, schema = mergeLog(copy), target)
+            return try {
+                // The transaction keeps every writer out, and only a commit moves the log into the database.
+                db.withWriteTransaction { copyDatabaseFiles(context.getDatabasePath(DATABASE_NAME), copy) }
+                val schema = mergeLog(copy)
+                // Android puts an empty database, of version 0, in place of a file it cannot read.
+                val usable = schema != 0 && (!onlySound || isSound(copy))
+                if (usable) writeBackup(context, copy, schema, target)
+                usable
+            } catch (e: SQLiteDatabaseCorruptException) {
+                Timber.e("unreadable database: %s", e.javaClass.simpleName)
+                false
+            }
         }
 
         @Suppress("TooGenericExceptionCaught")
@@ -103,7 +117,7 @@ class Backups
             try {
                 unpackBackup(backup, data)
                 prepareData(context, folders, data)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 if (!isDamage(e)) throw e
                 Timber.w("unusable backup: %s", e.javaClass.simpleName)
                 throw UnusableBackupException()
@@ -111,32 +125,18 @@ class Backups
         }
 
         /** Tells a file that is no good from a disk or provider that failed. */
-        private fun isDamage(error: Exception) =
+        private fun isDamage(error: Throwable) =
             when (error) {
                 is CancellationException, is SQLiteFullException, is SQLiteDiskIOException -> false
 
                 is ZipException, is EOFException, is CorruptionException, is SQLiteException -> true
+
+                // Of a size that no library has; its memory is free again here.
+                is OutOfMemoryError -> true
 
                 // A manifest that is not JSON, a value that no version stores, or other tables than Room expects.
                 is IllegalArgumentException, is IllegalStateException -> true
 
                 else -> false
             }
-
-        // Whatever the provider throws, half a backup must not stay behind.
-        @Suppress("TooGenericExceptionCaught")
-        private fun write(
-            backup: File,
-            target: Uri,
-        ) {
-            try {
-                // Truncated: the picker also offers existing files.
-                val output = resolver.openOutputStream(target, "wt") ?: throw IOException("the provider gave no file")
-                output.use { out -> backup.inputStream().use { it.copyTo(out) } }
-            } catch (e: Exception) {
-                runCatching { DocumentsContract.deleteDocument(resolver, target) }
-                    .onFailure { Timber.w("cannot delete a failed backup: %s", it.javaClass.simpleName) }
-                throw e
-            }
-        }
     }

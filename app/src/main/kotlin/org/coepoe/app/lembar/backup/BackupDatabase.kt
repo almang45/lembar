@@ -24,6 +24,10 @@ import org.coepoe.app.lembar.data.addLembarMigrations
 import org.coepoe.app.lembar.source.LocalFolders
 import java.io.File
 
+/** The preferences of ReaderSettingsViewModel and LibraryViewModel; one that is not here is not checked. */
+private val SWITCHES = setOf("reader_scroll", "reader_tap_zones", "reader_volume_keys")
+private val TEXTS = Regex("reader_typography(_.*)?|reader_imported_font|library_sort")
+
 private const val SQLITE_HEADER = "SQLite format 3\u0000"
 
 internal fun SQLiteConnection.text(sql: String): String? =
@@ -54,6 +58,12 @@ internal fun mergeLog(copy: File): Int =
         it.schemaVersion()
     }
 
+/** Whether a restore would accept [copy], a copy of the app's own database. */
+internal fun isSound(copy: File): Boolean =
+    AndroidSQLiteDriver().open(copy.path).use { it.schemaVersion() == SCHEMA_VERSION && it.passesIntegrityCheck() }
+
+private fun SQLiteConnection.passesIntegrityCheck() = text("PRAGMA integrity_check") == "ok"
+
 /** Checks what [unpackBackup] left in [directory] and makes it fit this install; throws when it cannot be used. */
 internal suspend fun prepareData(
     context: Context,
@@ -83,7 +93,12 @@ private suspend fun checkPreferences(file: File) {
     if (!file.exists()) return
     val job = Job()
     try {
-        PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { file }.data.first()
+        val store = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { file }
+        store.data.first().asMap().forEach { (key, value) ->
+            // Reading a value of another type throws, in the reader at every start of a book.
+            requireUsable(key.name !in SWITCHES || value is Boolean)
+            requireUsable(!TEXTS.matches(key.name) || value is String)
+        }
     } finally {
         job.cancelAndJoin()
     }
@@ -97,9 +112,10 @@ private fun checkDatabase(file: File) {
         val version = it.schemaVersion()
         requireUsable(version <= SCHEMA_VERSION, newer = true)
         requireUsable(version > 0)
-        // The app makes neither, and they would run with its own statements.
-        requireUsable(it.text("SELECT name FROM sqlite_master WHERE type IN ('trigger', 'view')") == null)
-        requireUsable(it.text("PRAGMA integrity_check") == "ok")
+        // The app makes no triggers or views, which would run with its own statements. SQLite takes any spelling.
+        val others = "SELECT COUNT(*) FROM sqlite_master WHERE type IS NOT 'table' AND type IS NOT 'index'"
+        requireUsable(it.text(others) == "0")
+        requireUsable(it.passesIntegrityCheck())
         // Without it Room compares every table, and not only a checksum that came with the file.
         it.execSQL("DROP TABLE IF EXISTS room_master_table")
     }
@@ -122,8 +138,10 @@ private suspend fun adapt(
         books.forEach { book ->
             // An absolute path, which differs per install and user.
             val name = book.coverPath?.let { File(it).name } ?: return@forEach
-            val path = if (File(covers, name).exists()) File(coverDirectory, name).path else null
-            db.bookDao().update(book.copy(coverPath = path))
+            val saved = File(covers, name).isFile
+            db.bookDao().update(book.copy(coverPath = if (saved) File(coverDirectory, name).path else null))
+            // Else no scan would read the unchanged file again, and make the cover.
+            if (!saved) db.bookLocationDao().forgetStamps(book.id)
         }
     }
 }

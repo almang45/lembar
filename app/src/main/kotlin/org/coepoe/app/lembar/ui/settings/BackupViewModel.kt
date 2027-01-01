@@ -14,6 +14,8 @@ import kotlinx.coroutines.withContext
 import org.coepoe.app.lembar.R
 import org.coepoe.app.lembar.backup.BackupCopy
 import org.coepoe.app.lembar.backup.Backups
+import org.coepoe.app.lembar.backup.DamagedDatabaseException
+import org.coepoe.app.lembar.backup.IncompleteBackupException
 import org.coepoe.app.lembar.backup.UnusableBackupException
 import timber.log.Timber
 import java.io.File
@@ -55,8 +57,8 @@ class BackupViewModel
             copy: File?,
             target: Uri,
         ) = run(R.string.backup_save_failed) {
-            if (copy == null) backups.create(target) else backups.save(copy, target)
-            showMessage(R.string.backup_saved)
+            val checked = if (copy == null) backups.create(target) else backups.save(copy, target)
+            showMessage(if (checked) R.string.backup_saved else R.string.backup_saved_unchecked)
         }
 
         /** Does not return when it works: the app starts again. */
@@ -81,10 +83,12 @@ class BackupViewModel
                         block()
                     } catch (e: UnusableBackupException) {
                         showMessage(if (e.newer) R.string.backup_newer else R.string.backup_unusable)
+                    } catch (_: DamagedDatabaseException) {
+                        showMessage(R.string.backup_database_damaged)
                     } catch (e: Exception) {
                         // Class name only: the message may hold a URI or path.
                         Timber.w("backup operation failed: %s", e.javaClass.simpleName)
-                        showMessage(failed)
+                        showMessage(if (e is IncompleteBackupException) R.string.backup_incomplete else failed)
                     }
                     _copies.value = backups.copies()
                 }

@@ -48,7 +48,7 @@ class BackupScreensTest : AppScreens() {
             click("Settings")
             click("Back up")
             it.pick(Intent.ACTION_CREATE_DOCUMENT, "backup.zip")
-            awaitText("Backup saved.")
+            awaitText("Backup saved and checked. A cloud folder may still be uploading it.")
             assertTrue(File(folder.root, "backup.zip").length() > 0)
 
             click("Restore")
