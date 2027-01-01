@@ -5,12 +5,17 @@ import org.coepoe.app.lembar.data.DATABASE_NAME
 import java.io.File
 import java.io.IOException
 
-/** From here on, [data] replaces the current data at the next start: [finishRestore]. */
+/** From here on, [data], in a work directory, replaces the current data at the next start: [finishRestore]. */
 internal fun commitRestore(
     context: Context,
     data: File,
 ) {
     data.walk().filter { it.isFile }.forEach { it.sync() }
+    // Settled at the last start, but not deleted, see [discard]; the next start would take them for this one. Renamed
+    // into the work directory, as a start that finds only half of one would move current data away.
+    listOf(undoneRestore(context), waitingRestore(context)).filter { it.exists() }.forEach {
+        moveTo(it, File(data.parentFile, "settled-${it.name}"))
+    }
     moveTo(data, waitingRestore(context))
 }
 
@@ -48,7 +53,7 @@ internal fun finishRestore(
         else -> {
             try {
                 currentData(context).forEach { replace(it, waiting, move) }
-                dismissRestoreFailure(context)
+                failureMark(context).delete()
                 discard(context, waiting, move)
                 Result.success(true)
             } catch (e: Exception) {
@@ -123,11 +128,4 @@ private fun discard(
     } catch (_: Exception) {
         // All of its parts are settled, so the next start finds nothing to do and comes here again.
     }
-}
-
-/** Whether a restore was undone and the user does not know yet. */
-internal fun hasRestoreFailed(context: Context) = failureMark(context).exists()
-
-internal fun dismissRestoreFailure(context: Context) {
-    failureMark(context).delete()
 }

@@ -9,10 +9,19 @@ import androidx.compose.ui.test.performClick
 import androidx.core.net.toUri
 import androidx.test.core.app.ActivityScenario
 import org.coepoe.app.lembar.MainActivity
+import org.coepoe.app.lembar.backup.Backups
+import org.coepoe.app.lembar.backup.copyDirectory
+import org.coepoe.app.lembar.backup.damageIndex
+import org.coepoe.app.lembar.backup.failureMark
+import org.coepoe.app.lembar.backup.interruptedMark
+import org.coepoe.app.lembar.backup.waitingRestore
+import org.coepoe.app.lembar.data.BookmarkEntity
+import org.coepoe.app.lembar.data.DATABASE_NAME
 import org.coepoe.app.lembar.data.SourceEntity
 import org.coepoe.app.lembar.data.SourceKind
 import org.coepoe.app.lembar.data.SourceState
 import org.coepoe.app.lembar.epub.FolderProvider
+import org.coepoe.app.lembar.source.LocalFolders
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -63,17 +72,55 @@ class BackupScreensTest : AppScreens() {
     }
 
     @Test
-    fun `start tells once that a restore was undone`() {
-        val mark = File(RuntimeEnvironment.getApplication().filesDir, "backup/failed")
+    fun `damaged library is replaced only after a second question`() {
+        val app = RuntimeEnvironment.getApplication()
+        addBook()
+        withDatabase { db ->
+            db.bookmarkDao().insert(BookmarkEntity("m1", "b1", "{}", "excerpt", createdAt = 1))
+            Backups(app, db, LocalFolders(app)).create("content://org.example.files/backup.zip".toUri())
+        }
+        damageIndex(app.getDatabasePath(DATABASE_NAME))
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Settings")
+            click("Restore")
+            it.pick(Intent.ACTION_OPEN_DOCUMENT, "backup.zip")
+            click("Replace")
+            awaitText("Replace the damaged library?")
+            click("Cancel")
+            compose.waitUntilDoesNotExist(hasText("Replace the damaged library?"), TIMEOUT_MS)
+        }
+        assertFalse(waitingRestore(app).exists())
+        assertFalse(copyDirectory(app).exists())
+    }
+
+    private fun assertToldOnce(
+        mark: File,
+        text: String,
+    ) {
         checkNotNull(mark.parentFile).mkdirs()
         mark.createNewFile()
         ActivityScenario.launch(MainActivity::class.java).use {
-            awaitText("The backup could not be restored. Your data from before is back, and nothing was changed.")
+            awaitText(text)
             click("OK")
             compose.waitUntilDoesNotExist(hasText("OK"), TIMEOUT_MS)
         }
         assertFalse(mark.exists())
     }
+
+    @Test
+    fun `start tells once that a restore was undone`() =
+        assertToldOnce(
+            failureMark(RuntimeEnvironment.getApplication()),
+            "The backup could not be restored. Your data from before is back, and nothing was changed.",
+        )
+
+    @Test
+    fun `start tells once that a backup was cut off`() =
+        assertToldOnce(
+            interruptedMark(RuntimeEnvironment.getApplication()),
+            "The last backup was not completed, because Lembar was closed while writing it. " +
+                "Do not rely on the file you chose: back up again.",
+        )
 
     @Test
     fun `home tells that a folder needs access again`() {

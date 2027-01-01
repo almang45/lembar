@@ -3,6 +3,7 @@ package org.coepoe.app.lembar.backup
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteCantOpenDatabaseException
 import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteDiskIOException
 import android.database.sqlite.SQLiteException
@@ -44,8 +45,8 @@ class Backups
             withContext(Dispatchers.IO) {
                 withWorkDirectory(context) { directory ->
                     val backup = File(directory, "backup.zip")
-                    if (!pack(directory, backup, onlySound = true)) throw DamagedDatabaseException()
-                    writeDocument(resolver, folders, backup, target)
+                    if (pack(directory, backup) != Packed.SOUND) throw DamagedDatabaseException()
+                    writeDocument(context, folders, backup, target)
                 }
             }
 
@@ -56,26 +57,31 @@ class Backups
         suspend fun save(
             copy: File,
             target: Uri,
-        ) = withContext(Dispatchers.IO) { writeDocument(resolver, folders, copy, target) }
+        ) = withContext(Dispatchers.IO) { writeDocument(context, folders, copy, target) }
 
         /**
          * Checks the backup at [source], copies the current data, and has the next start of the process replace it. So
          * the caller must [restart] right away: what is written until then is lost.
+         *
+         * @throws DamagedDatabaseException when no copy can be made that the app could restore, unless [evenIfDamaged]
          */
-        suspend fun restore(source: Uri) =
-            withContext(Dispatchers.IO) {
-                withWorkDirectory(context) { directory ->
-                    val data = File(directory, "data").apply { mkdir() }
-                    val backup = resolver.openInputStream(source) ?: throw IOException("the provider gave no file")
-                    backup.use { unpack(it, data) }
-                    val current = File(directory, "current.zip")
-                    // Also when damaged: else a damaged database could never be replaced.
-                    if (pack(directory, current, onlySound = false)) {
-                        keepCopy(context, current, BackupCopy.Reason.RESTORE, "${System.currentTimeMillis()}")
-                    }
-                    commitRestore(context, data)
+        suspend fun restore(
+            source: Uri,
+            evenIfDamaged: Boolean = false,
+        ) = withContext(Dispatchers.IO) {
+            withWorkDirectory(context) { directory ->
+                val data = File(directory, "data").apply { mkdir() }
+                val backup = resolver.openInputStream(source) ?: throw IOException("the provider gave no file")
+                backup.use { unpack(it, data) }
+                val current = File(directory, "current.zip")
+                val packed = pack(directory, current)
+                if (packed != Packed.SOUND && !evenIfDamaged) throw DamagedDatabaseException()
+                if (packed != Packed.NOTHING) {
+                    keepCopy(context, current, BackupCopy.Reason.RESTORE, "${System.currentTimeMillis()}")
                 }
+                commitRestore(context, data)
             }
+        }
 
         /** Ends the process, whose database and preferences are open, and starts the app again. */
         fun restart() {
@@ -88,24 +94,29 @@ class Backups
             }
         }
 
-        /** False, without a [target], when the database cannot be read or, with [onlySound], is damaged. */
+        /** What [pack] made; the app refuses to restore a [DAMAGED] one. */
+        private enum class Packed { SOUND, DAMAGED, NOTHING }
+
         private suspend fun pack(
             directory: File,
             target: File,
-            onlySound: Boolean,
-        ): Boolean {
+        ): Packed {
             val copy = File(directory, DATABASE_NAME)
             return try {
                 // The transaction keeps every writer out, and only a commit moves the log into the database.
                 db.withWriteTransaction { copyDatabaseFiles(context.getDatabasePath(DATABASE_NAME), copy) }
                 val schema = mergeLog(copy)
                 // Android puts an empty database, of version 0, in place of a file it cannot read.
-                val usable = schema != 0 && (!onlySound || isSound(copy))
-                if (usable) writeBackup(context, copy, schema, target)
-                usable
+                if (schema == 0) {
+                    Packed.NOTHING
+                } else {
+                    // Before the check, in which Android may delete a damaged file.
+                    writeBackup(context, copy, schema, target)
+                    if (isSound(copy)) Packed.SOUND else Packed.DAMAGED
+                }
             } catch (e: SQLiteDatabaseCorruptException) {
                 Timber.e("unreadable database: %s", e.javaClass.simpleName)
-                false
+                Packed.NOTHING
             }
         }
 
@@ -128,6 +139,9 @@ class Backups
         private fun isDamage(error: Throwable) =
             when (error) {
                 is CancellationException, is SQLiteFullException, is SQLiteDiskIOException -> false
+
+                // No room for the journal, for one.
+                is SQLiteCantOpenDatabaseException -> false
 
                 is ZipException, is EOFException, is CorruptionException, is SQLiteException -> true
 

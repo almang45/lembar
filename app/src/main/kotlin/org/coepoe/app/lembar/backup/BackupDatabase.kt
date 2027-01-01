@@ -1,6 +1,7 @@
 package org.coepoe.app.lembar.backup
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import androidx.core.net.toUri
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room3.Room
@@ -21,12 +22,18 @@ import org.coepoe.app.lembar.data.SCHEMA_VERSION
 import org.coepoe.app.lembar.data.SourceKind
 import org.coepoe.app.lembar.data.SourceState
 import org.coepoe.app.lembar.data.addLembarMigrations
+import org.coepoe.app.lembar.font.ImportedFont
 import org.coepoe.app.lembar.source.LocalFolders
 import java.io.File
 
-/** The preferences of ReaderSettingsViewModel and LibraryViewModel; one that is not here is not checked. */
+private const val IMPORTED_FONT = "reader_imported_font"
+
+/**
+ * The preferences of ReaderSettingsViewModel and LibraryViewModel; one that is not here is not checked.
+ * Never change the type of a key, which older backups hold: use a new name.
+ */
 private val SWITCHES = setOf("reader_scroll", "reader_tap_zones", "reader_volume_keys")
-private val TEXTS = Regex("reader_typography(_.*)?|reader_imported_font|library_sort")
+private val TEXTS = Regex("reader_typography(_.*)?|$IMPORTED_FONT|library_sort")
 
 private const val SQLITE_HEADER = "SQLite format 3\u0000"
 
@@ -60,7 +67,11 @@ internal fun mergeLog(copy: File): Int =
 
 /** Whether a restore would accept [copy], a copy of the app's own database. */
 internal fun isSound(copy: File): Boolean =
-    AndroidSQLiteDriver().open(copy.path).use { it.schemaVersion() == SCHEMA_VERSION && it.passesIntegrityCheck() }
+    try {
+        AndroidSQLiteDriver().open(copy.path).use { it.schemaVersion() == SCHEMA_VERSION && it.passesIntegrityCheck() }
+    } catch (_: SQLiteDatabaseCorruptException) {
+        false
+    }
 
 private fun SQLiteConnection.passesIntegrityCheck() = text("PRAGMA integrity_check") == "ok"
 
@@ -98,6 +109,10 @@ private suspend fun checkPreferences(file: File) {
             // Reading a value of another type throws, in the reader at every start of a book.
             requireUsable(key.name !in SWITCHES || value is Boolean)
             requireUsable(!TEXTS.matches(key.name) || value is String)
+            // The reader opens the file of this name.
+            if (key.name == IMPORTED_FONT) {
+                requireUsable(isFontName(JSON.decodeFromString<ImportedFont>(value as String).file))
+            }
         }
     } finally {
         job.cancelAndJoin()

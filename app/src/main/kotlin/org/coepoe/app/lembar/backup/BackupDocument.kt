@@ -1,6 +1,7 @@
 package org.coepoe.app.lembar.backup
 
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -13,6 +14,7 @@ import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.file.Files
 import java.util.zip.CRC32
 import java.util.zip.CheckedInputStream
 
@@ -28,6 +30,32 @@ private val LOST_WRITE = setOf(OsConstants.EIO, OsConstants.ENOSPC, OsConstants.
  */
 @Suppress("TooGenericExceptionCaught")
 internal suspend fun writeDocument(
+    context: Context,
+    folders: LocalFolders,
+    backup: File,
+    target: Uri,
+): Boolean {
+    val mark = writingMark(context)
+    Files.createDirectories(checkNotNull(mark.parentFile).toPath())
+    mark.createNewFile()
+    val checked =
+        try {
+            write(context.contentResolver, folders, backup, target)
+        } catch (e: Exception) {
+            mark.delete()
+            throw e
+        }
+    mark.delete()
+    return checked
+}
+
+/** At the start of the process: a backup that is being written now was cut off. */
+internal fun noteInterruptedBackup(context: Context) {
+    writingMark(context).renameTo(interruptedMark(context))
+}
+
+@Suppress("TooGenericExceptionCaught")
+private suspend fun write(
     resolver: ContentResolver,
     folders: LocalFolders,
     backup: File,
@@ -46,11 +74,11 @@ internal suspend fun writeDocument(
             }
             // What a provider at the other end of a pipe reported; else it does nothing.
             descriptor.checkError()
-            isReadBack(resolver, target, backup.length() to source.checksum.value)
         } catch (e: Exception) {
             if (isNew && delete(resolver, target)) throw e
             throw IncompleteBackupException(e)
         }
+        isReadBack(resolver, target, backup.length() to source.checksum.value)
     }
 
 private fun sync(descriptor: ParcelFileDescriptor) {
@@ -63,18 +91,19 @@ private fun sync(descriptor: ParcelFileDescriptor) {
     }
 }
 
-/** False when the provider does not let the app read [target]; throws when it holds something else. */
+/** Also false when [target] holds something else: a provider that reported no error may still be storing it. */
 private suspend fun isReadBack(
     resolver: ContentResolver,
     target: Uri,
     expected: Pair<Long, Long>,
 ): Boolean {
     repeat(READ_ATTEMPTS) {
-        if ((read(resolver, target) ?: return false) == expected) return true
-        // The provider may still be storing what it got.
+        val found = read(resolver, target)
+        if (found == null || found == expected) return found != null
         delay(READ_INTERVAL_MS)
     }
-    throw IOException("the document differs from the backup")
+    Timber.w("the document differs from the backup")
+    return false
 }
 
 /** The length and checksum of [target], null when it cannot be read. */

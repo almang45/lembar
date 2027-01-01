@@ -62,12 +62,14 @@ class RestoreAtStartTest {
             }
             val waiting = File(app.filesDir, "backup/restore")
             assertTrue(waiting.exists())
+            writingMark(app).createNewFile()
 
             // What Android calls first; the providers, with WorkManager, come next, and onCreate last.
             val context = ClassParameter.from(Context::class.java, app.baseContext)
             ReflectionHelpers.callInstanceMethod<Unit>(LembarApp(), "attach", context)
 
             assertFalse(waiting.exists())
+            assertTrue(interruptedMark(app).exists())
             assertEquals("a", withDatabase { it.bookDao().get("a") }?.title)
         }
 }

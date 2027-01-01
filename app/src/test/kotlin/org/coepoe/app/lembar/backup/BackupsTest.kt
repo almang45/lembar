@@ -1,6 +1,7 @@
 package org.coepoe.app.lembar.backup
 
 import android.app.Application
+import android.database.sqlite.SQLiteCantOpenDatabaseException
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
@@ -60,12 +61,14 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
+import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
@@ -76,6 +79,21 @@ private const val FONT = "2c-3d.ttf"
 private const val OLD_DATABASE = "old.db"
 private val THEME = stringPreferencesKey("reader_typography")
 private val TREE: Uri = DocumentsContract.buildTreeDocumentUri("org.example.documents", "root:Novel")
+
+/** Empties the index of the bookmarks, which must have one, in [database]; only a check finds that. */
+internal fun damageIndex(database: File) {
+    val page =
+        AndroidSQLiteDriver().open(database.path).use {
+            it.text("PRAGMA journal_mode = DELETE")
+            val index = "SELECT rootpage FROM sqlite_master WHERE name = 'index_bookmark_bookId'"
+            val size = checkNotNull(it.text("PRAGMA page_size")).toLong()
+            (checkNotNull(it.text(index)).toLong() - 1) * size
+        }
+    RandomAccessFile(database, "rw").use {
+        it.seek(page + 3)
+        it.write(ByteArray(2))
+    }
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -488,6 +506,11 @@ class BackupsTest {
                         changedPreferences(good) { it[stringPreferencesKey("reader_scroll")] = "x" },
                     "text that is a switch" to
                         changedPreferences(good) { it[booleanPreferencesKey("reader_typography_b1")] = true },
+                    "font outside its directory" to
+                        changedPreferences(good) {
+                            it[stringPreferencesKey("reader_imported_font")] =
+                                """{"file":"../datastore/settings.preferences_pb","name":"x"}"""
+                        },
                     "unknown value" to changedDatabase(good, "UPDATE book SET type = 'FILM'"),
                 )
 
@@ -531,18 +554,45 @@ class BackupsTest {
         }
 
     @Test
-    fun `provider that loses what it took is a failure`() =
+    fun `document that cannot be written is deleted only when it was new`() =
         runBlocking {
-            provider.lostWrites = folder.newFile()
+            provider.full = true
             zip.writeText("an earlier backup")
             assertThrows(IncompleteBackupException::class.java) { runBlocking { backups.create(target) } }
             assertTrue(zip.exists())
 
             // As the picker makes a new document.
-            zip.writeText("")
             val error = assertThrows(IOException::class.java) { runBlocking { backups.create(target) } }
             assertFalse(error is IncompleteBackupException)
             assertFalse(zip.exists())
+        }
+
+    @Test
+    fun `document that differs without an error is kept and not called checked`() =
+        runBlocking {
+            provider.lostWrites = folder.newFile()
+            // Nothing in it yet, as of a provider that is still storing it.
+            zip.writeText("")
+            assertFalse(backups.create(target))
+            assertTrue(zip.exists())
+        }
+
+    @Test
+    fun `backup that was cut off by a kill is noted at the next start`() =
+        runBlocking {
+            assertTrue(backups.create(target))
+            provider.failure = IOException("offline")
+            assertTrue(runCatching { backups.create(target) }.isFailure)
+            noteInterruptedBackup(app)
+            assertFalse(interruptedMark(app).exists())
+
+            // The provider has emptied the document by then.
+            provider.failure = Killed()
+            assertThrows(Killed::class.java) { runBlocking { backups.create(target) } }
+            assertFalse(interruptedMark(app).exists())
+            noteInterruptedBackup(app)
+            assertTrue(interruptedMark(app).exists())
+            assertFalse(writingMark(app).exists())
         }
 
     @Test
@@ -555,35 +605,109 @@ class BackupsTest {
             backups.restore(target)
         }
 
+    private fun damage() {
+        db.close()
+        damageIndex(app.getDatabasePath(DATABASE_NAME))
+        db = DatabaseModule.database(app)
+    }
+
     @Test
-    fun `damaged database is not backed up but can be replaced`() =
+    fun `damaged database is not backed up and replaced only when told so`() =
         runBlocking {
             fill("a")
             backups.create(target)
-            db.close()
-            val file = app.getDatabasePath(DATABASE_NAME)
-            val page =
-                AndroidSQLiteDriver().open(file.path).use {
-                    it.text("PRAGMA journal_mode = DELETE")
-                    val index = "SELECT rootpage FROM sqlite_master WHERE name = 'index_bookmark_bookId'"
-                    val size = checkNotNull(it.text("PRAGMA page_size")).toLong()
-                    (checkNotNull(it.text(index)).toLong() - 1) * size
-                }
-            // No entries in the index, while the table has one.
-            RandomAccessFile(file, "rw").use {
-                it.seek(page + 3)
-                it.write(ByteArray(2))
-            }
-            db = DatabaseModule.database(app)
+            damage()
 
             val other = "content://org.example.files/other.zip".toUri()
             assertThrows(DamagedDatabaseException::class.java) { runBlocking { backups.create(other) } }
             assertFalse(File(folder.root, "other.zip").exists())
 
-            backups.restore(target)
+            assertThrows(DamagedDatabaseException::class.java) { runBlocking { backups.restore(target) } }
+            assertEquals(emptyList<BackupCopy>(), backups.copies())
+            assertFalse(restartApp())
+
+            backups.restore(target, evenIfDamaged = true)
             restartApp()
             assertHolds("a")
-            assertEquals(1, backups.copies().size)
+            val copy =
+                backups
+                    .copies()
+                    .single()
+                    .file
+                    .toUri()
+            assertThrows(UnusableBackupException::class.java) { runBlocking { backups.restore(copy) } }
+            Unit
+        }
+
+    @Test
+    fun `database that cannot be copied is replaced only when told so`() =
+        runBlocking {
+            fill("a")
+            backups.create(target)
+            db.bookDao().get("a")
+            // The app has it open, so Android does not put an empty one in its place.
+            val database = app.getDatabasePath(DATABASE_NAME)
+            listOf("", "-wal").forEach { File(database.path + it).writeBytes(ByteArray(8192) { 7 }) }
+
+            assertThrows(DamagedDatabaseException::class.java) { runBlocking { backups.restore(target) } }
+            assertFalse(waitingRestore(app).exists())
+            assertEquals("a", preference())
+
+            backups.restore(target, evenIfDamaged = true)
+            assertEquals(emptyList<BackupCopy>(), backups.copies())
+            assertTrue(restartApp())
+            assertHolds("a")
+        }
+
+    @Test
+    fun `restore takes the place of settled ones that could not be deleted`() =
+        runBlocking {
+            fill("a")
+            backups.create(target)
+            listOf(undoneRestore(app), waitingRestore(app)).forEach { settled ->
+                File(settled, "previous").mkdirs()
+                File(settled, "previous/$DATABASE_NAME").writeText("old")
+            }
+            backups.restore(target)
+            assertFalse(undoneRestore(app).exists())
+            assertFalse(File(waitingRestore(app), "previous").exists())
+            assertTrue(restartApp())
+            assertHolds("a")
+            assertFalse(restartApp())
+        }
+
+    @Test
+    fun `database that cannot be opened for want of space is no damaged backup`() =
+        runBlocking {
+            fill("a")
+            backups.create(target)
+            val good = zip.readBytes()
+            val end = String(good, Charsets.ISO_8859_1).indexOf("PK\u0001\u0002")
+            val source = ByteArrayInputStream(good)
+            var blocked = false
+            val stream =
+                object : InputStream() {
+                    override fun read() = source.read()
+
+                    override fun read(
+                        buffer: ByteArray,
+                        offset: Int,
+                        length: Int,
+                    ): Int {
+                        // All is unpacked, so what fails now is the journal of the database.
+                        if (!blocked && good.size - source.available() >= end) {
+                            val database = data("backup/work").walk().single { it.name == DATABASE_NAME }
+                            val journal = File(database.path + "-journal").toPath()
+                            // It cannot be created, as its place is a link into nowhere.
+                            Files.createSymbolicLink(journal, File(folder.root, "none/journal").toPath())
+                            blocked = true
+                        }
+                        return source.read(buffer, offset, minOf(length, 16))
+                    }
+                }
+            shadowOf(app.contentResolver).registerInputStream(target, stream)
+            assertThrows(SQLiteCantOpenDatabaseException::class.java) { runBlocking { backups.restore(target) } }
+            assertTrue(blocked)
         }
 
     @Test
@@ -683,7 +807,7 @@ class BackupsTest {
                 result: Result<Boolean>?,
             ) {
                 assertEquals(step, name == "a", result?.getOrNull() == true)
-                assertEquals(step, name == "b", hasRestoreFailed(app))
+                assertEquals(step, name == "b", failureMark(app).exists())
                 assertEquals(
                     step,
                     listOf("copies"),

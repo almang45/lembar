@@ -162,6 +162,9 @@
     <string name="backup_saved_unchecked">Cadangan sudah diserahkan, tetapi tidak bisa dibaca ulang. Cek file itu di sana sebelum mengandalkannya.</string>
     <string name="backup_incomplete">Pencadangan gagal, dan file yang dipilih sekarang bukan cadangan yang bisa dipakai. Simpan ke file lain.</string>
     <string name="backup_database_damaged">Database pustaka rusak, jadi cadangan tidak dibuat. Cadangan lama tetap bisa dipulihkan.</string>
+    <string name="backup_damaged_title">Timpa pustaka yang rusak?</string>
+    <string name="backup_damaged_text">Database pustaka rusak, jadi data yang sekarang tidak bisa disalin menjadi cadangan yang bisa dipulihkan Lembar. Kalau file yang rusak masih bisa disalin, salinannya disimpan, tetapi Lembar tidak bisa memulihkannya. Tetap timpa semuanya? Data, setelan, font, dan sampul yang sekarang akan hilang.</string>
+    <string name="backup_interrupted">Pencadangan terakhir tidak selesai karena Lembar tertutup saat menulisnya. Jangan andalkan file yang dipilih: cadangkan lagi.</string>
     <string name="backup_undone">Cadangan gagal dipulihkan. Data sebelumnya sudah dikembalikan, tidak ada yang berubah.</string>
     <string name="ok">Oke</string>
 </resources>

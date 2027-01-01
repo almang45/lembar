@@ -165,6 +165,9 @@
     <string name="backup_saved_unchecked">Backup handed over, but it could not be read back. Check the file there before you rely on it.</string>
     <string name="backup_incomplete">The backup failed, and the file you chose is not a usable backup now. Save to another file.</string>
     <string name="backup_database_damaged">The library database is damaged, so no backup was made. You can restore an earlier backup.</string>
+    <string name="backup_damaged_title">Replace the damaged library?</string>
+    <string name="backup_damaged_text">The library database is damaged, so no copy of the current data can be made that Lembar could restore. If the damaged file can still be copied, that copy is kept, but Lembar cannot restore it. Replace everything anyway? The current data, settings, font and covers are then lost.</string>
+    <string name="backup_interrupted">The last backup was not completed, because Lembar was closed while writing it. Do not rely on the file you chose: back up again.</string>
     <string name="backup_undone">The backup could not be restored. Your data from before is back, and nothing was changed.</string>
     <string name="ok">OK</string>
 </resources>

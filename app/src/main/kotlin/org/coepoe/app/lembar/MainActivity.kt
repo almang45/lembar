@@ -31,7 +31,7 @@ import org.coepoe.app.lembar.ui.home.HomeScreen
 import org.coepoe.app.lembar.ui.library.LibraryScreen
 import org.coepoe.app.lembar.ui.reader.ReaderScreen
 import org.coepoe.app.lembar.ui.reader.onCreateWithoutNavigators
-import org.coepoe.app.lembar.ui.settings.RestoreFailedDialog
+import org.coepoe.app.lembar.ui.settings.BackupNotices
 import org.coepoe.app.lembar.ui.settings.SettingsScreen
 import org.coepoe.app.lembar.ui.sources.SourcesScreen
 import org.coepoe.app.lembar.ui.theme.LembarTheme
@@ -54,7 +54,7 @@ class MainActivity : FragmentActivity() {
             LembarTheme {
                 val navController = rememberNavController()
                 LembarNavHost(navController)
-                RestoreFailedDialog()
+                BackupNotices()
             }
         }
     }

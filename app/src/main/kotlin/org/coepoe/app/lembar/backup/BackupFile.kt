@@ -33,6 +33,8 @@ private const val MAX_ENTRIES = 100_000
 private val FONT = Regex("""fonts/[0-9a-f-]{1,80}\.(ttf|otf)""")
 private val COVER = Regex("""thumbs/[0-9a-f-]{1,80}\.webp""")
 
+internal fun isFontName(name: String) = FONT.matches("fonts/$name")
+
 /** What a backup holds beside the database: directories of filesDir, which have the same names in the ZIP file. */
 internal val BACKED_UP_DIRECTORIES = listOf("datastore", "fonts", "thumbs")
 
@@ -45,14 +47,14 @@ private class Manifest(
     val createdAt: Long,
 )
 
-private val JSON = Json { ignoreUnknownKeys = true }
+internal val JSON = Json { ignoreUnknownKeys = true }
 
 /** The file is no backup of this app, is damaged, or comes from a [newer] version. */
 internal class UnusableBackupException(
     val newer: Boolean = false,
 ) : IOException()
 
-/** The database of the app itself is damaged, so that a backup of it would be refused. */
+/** The database of the app itself is damaged, so that the app would refuse a backup of it. */
 internal class DamagedDatabaseException : IOException()
 
 /** The document that was to hold a backup is there, but not usable. */

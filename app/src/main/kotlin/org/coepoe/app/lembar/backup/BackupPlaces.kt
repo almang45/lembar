@@ -15,7 +15,14 @@ internal fun waitingRestore(context: Context) = File(backupDirectory(context), "
 /** A restore that failed while the old data is being put back. */
 internal fun undoneRestore(context: Context) = File(backupDirectory(context), "undone")
 
+/** Exists when a restore was undone and the user does not know yet. */
 internal fun failureMark(context: Context) = File(backupDirectory(context), "failed")
+
+/** Exists while a document is being overwritten. */
+internal fun writingMark(context: Context) = File(backupDirectory(context), "writing")
+
+/** As [writingMark], of a process that was killed meanwhile, and the user does not know yet. */
+internal fun interruptedMark(context: Context) = File(backupDirectory(context), "interrupted")
 
 internal fun workDirectory(context: Context) = File(backupDirectory(context), "work")
 

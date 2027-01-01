@@ -187,12 +187,15 @@ class EpubMetadataReaderTest {
 internal class FolderProvider : ContentProvider() {
     lateinit var root: File
     val opened = CopyOnWriteArrayList<ParcelFileDescriptor>()
-    var failure: Exception? = null
+    var failure: Throwable? = null
     val queried = CopyOnWriteArrayList<Uri>()
 
     /** Takes what is written instead of the document, as a provider does whose upload fails. */
     var lostWrites: File? = null
     var readFailure: Exception? = null
+
+    /** Empties a document that is opened for writing, and then takes nothing, as on a full disk. */
+    var full = false
 
     /** As DocumentsProvider does for DocumentsContract.deleteDocument. */
     override fun call(
@@ -213,6 +216,10 @@ internal class FolderProvider : ContentProvider() {
     ): ParcelFileDescriptor {
         failure?.let { throw it }
         if (mode == "r") readFailure?.let { throw it }
+        if (mode != "r" && full) {
+            val file = File(root, checkNotNull(uri.lastPathSegment)).apply { writeBytes(ByteArray(0)) }
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         val file = lostWrites.takeIf { mode != "r" } ?: File(root, checkNotNull(uri.lastPathSegment))
         return ParcelFileDescriptor
             .open(file, ParcelFileDescriptor.parseMode(mode))

@@ -33,6 +33,11 @@ class BackupViewModel
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running.asStateFlow()
 
+        private val _unsafeRestore = MutableStateFlow<Uri?>(null)
+
+        /** The backup to ask about once more, as the data it replaces is damaged and would be lost for good. */
+        val unsafeRestore: StateFlow<Uri?> = _unsafeRestore.asStateFlow()
+
         private val _message = MutableStateFlow<Int?>(null)
 
         /** String resource of the outcome to show once. */
@@ -62,11 +67,21 @@ class BackupViewModel
         }
 
         /** Does not return when it works: the app starts again. */
-        fun restore(source: Uri) =
-            run(R.string.backup_restore_failed) {
-                backups.restore(source)
+        fun restore(
+            source: Uri,
+            evenIfDamaged: Boolean = false,
+        ) = run(R.string.backup_restore_failed) {
+            try {
+                backups.restore(source, evenIfDamaged)
                 backups.restart()
+            } catch (_: DamagedDatabaseException) {
+                _unsafeRestore.value = source
             }
+        }
+
+        fun cancelUnsafeRestore() {
+            _unsafeRestore.value = null
+        }
 
         // Whatever Room or a document provider throws must not crash the app.
         @Suppress("TooGenericExceptionCaught")

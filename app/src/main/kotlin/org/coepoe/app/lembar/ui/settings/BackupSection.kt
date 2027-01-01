@@ -36,8 +36,8 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.coepoe.app.lembar.R
 import org.coepoe.app.lembar.backup.BackupCopy
-import org.coepoe.app.lembar.backup.dismissRestoreFailure
-import org.coepoe.app.lembar.backup.hasRestoreFailed
+import org.coepoe.app.lembar.backup.failureMark
+import org.coepoe.app.lembar.backup.interruptedMark
 import java.io.File
 import java.time.LocalDate
 
@@ -45,6 +45,7 @@ import java.time.LocalDate
 internal fun BackupSection(viewModel: BackupViewModel) {
     val copies by viewModel.copies.collectAsStateWithLifecycle()
     val running by viewModel.running.collectAsStateWithLifecycle()
+    val unsafe by viewModel.unsafeRestore.collectAsStateWithLifecycle()
 
     // Saveable: the process may die while a picker is open.
     var savedCopy by rememberSaveable { mutableStateOf<String?>(null) }
@@ -79,7 +80,20 @@ internal fun BackupSection(viewModel: BackupViewModel) {
     }
 
     chosen?.let { source ->
-        ReplaceDialog(onReplace = { viewModel.restore(source.toUri()) }, onDismiss = { chosen = null })
+        ReplaceDialog(
+            R.string.backup_replace_title,
+            R.string.backup_replace_text,
+            onReplace = { viewModel.restore(source.toUri()) },
+            onDismiss = { chosen = null },
+        )
+    }
+    unsafe?.let { source ->
+        ReplaceDialog(
+            R.string.backup_damaged_title,
+            R.string.backup_damaged_text,
+            onReplace = { viewModel.restore(source, evenIfDamaged = true) },
+            onDismiss = viewModel::cancelUnsafeRestore,
+        )
     }
     // Keeps the user from changing what a restore is about to replace.
     if (running) {
@@ -145,6 +159,8 @@ private fun CopyRow(
 
 @Composable
 private fun ReplaceDialog(
+    @StringRes title: Int,
+    @StringRes text: Int,
     onReplace: () -> Unit,
     onDismiss: () -> Unit,
 ) = AlertDialog(
@@ -158,23 +174,33 @@ private fun ReplaceDialog(
         ) { Text(stringResource(R.string.backup_replace)) }
     },
     dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    title = { Text(stringResource(R.string.backup_replace_title)) },
-    text = { Text(stringResource(R.string.backup_replace_text)) },
+    title = { Text(stringResource(title)) },
+    text = { Text(stringResource(text)) },
 )
 
-/** After a restart that had to put the old data back. */
+/** What the user does not know yet of a restore that was undone or a backup that was cut off. */
 @Composable
-internal fun RestoreFailedDialog() {
+internal fun BackupNotices() {
     val context = LocalContext.current
-    var failed by remember { mutableStateOf(hasRestoreFailed(context)) }
-    if (!failed) return
+    Notice(failureMark(context), R.string.backup_undone)
+    Notice(interruptedMark(context), R.string.backup_interrupted)
+}
+
+/** Shown while [mark] exists. */
+@Composable
+private fun Notice(
+    mark: File,
+    @StringRes text: Int,
+) {
+    var shown by remember { mutableStateOf(mark.exists()) }
+    if (!shown) return
     val dismiss = {
-        dismissRestoreFailure(context)
-        failed = false
+        mark.delete()
+        shown = false
     }
     AlertDialog(
         onDismissRequest = dismiss,
         confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.ok)) } },
-        text = { Text(stringResource(R.string.backup_undone)) },
+        text = { Text(stringResource(text)) },
     )
 }
