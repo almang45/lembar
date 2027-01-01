@@ -43,10 +43,12 @@ class Backups
         /** Writes a new backup to the document [target]; returns whether it could be read back. */
         suspend fun create(target: Uri) =
             withContext(Dispatchers.IO) {
-                withWorkDirectory(context) { directory ->
-                    val backup = File(directory, "backup.zip")
-                    if (pack(directory, backup) != Packed.SOUND) throw DamagedDatabaseException()
-                    writeDocument(context, folders, backup, target)
+                deletingEmpty(resolver, folders, target) {
+                    withWorkDirectory(context) { directory ->
+                        val backup = File(directory, "backup.zip")
+                        if (pack(directory, backup) != Packed.SOUND) throw DamagedDatabaseException()
+                        writeDocument(context, folders, backup, target)
+                    }
                 }
             }
 
@@ -57,7 +59,9 @@ class Backups
         suspend fun save(
             copy: File,
             target: Uri,
-        ) = withContext(Dispatchers.IO) { writeDocument(context, folders, copy, target) }
+        ) = withContext(Dispatchers.IO) {
+            deletingEmpty(resolver, folders, target) { writeDocument(context, folders, copy, target) }
+        }
 
         /**
          * Checks the backup at [source], copies the current data, and has the next start of the process replace it. So
@@ -76,9 +80,7 @@ class Backups
                 val current = File(directory, "current.zip")
                 val packed = pack(directory, current)
                 if (packed != Packed.SOUND && !evenIfDamaged) throw DamagedDatabaseException()
-                if (packed != Packed.NOTHING) {
-                    keepCopy(context, current, BackupCopy.Reason.RESTORE, "${System.currentTimeMillis()}")
-                }
+                if (packed != Packed.NOTHING) addCopy(data, current, damaged = packed == Packed.DAMAGED)
                 commitRestore(context, data)
             }
         }
@@ -134,23 +136,23 @@ class Backups
                 throw UnusableBackupException()
             }
         }
+    }
 
-        /** Tells a file that is no good from a disk or provider that failed. */
-        private fun isDamage(error: Throwable) =
-            when (error) {
-                is CancellationException, is SQLiteFullException, is SQLiteDiskIOException -> false
+/** Tells a file that is no good from a disk or provider that failed. */
+internal fun isDamage(error: Throwable) =
+    when (error) {
+        is CancellationException, is SQLiteFullException, is SQLiteDiskIOException -> false
 
-                // No room for the journal, for one.
-                is SQLiteCantOpenDatabaseException -> false
+        // No room for the journal, for one.
+        is SQLiteCantOpenDatabaseException -> false
 
-                is ZipException, is EOFException, is CorruptionException, is SQLiteException -> true
+        is ZipException, is EOFException, is CorruptionException, is SQLiteException -> true
 
-                // Of a size that no library has; its memory is free again here.
-                is OutOfMemoryError -> true
+        // Of a size that no library has; its memory is free again here.
+        is OutOfMemoryError -> true
 
-                // A manifest that is not JSON, a value that no version stores, or other tables than Room expects.
-                is IllegalArgumentException, is IllegalStateException -> true
+        // A manifest that is not JSON, a value that no version stores, or other tables than Room expects.
+        is IllegalArgumentException, is IllegalStateException -> true
 
-                else -> false
-            }
+        else -> false
     }

@@ -145,7 +145,7 @@ Untuk memperbarui buku, timpa file dengan nama yang sama. Pilih satu opsi per fo
 
 **Pulihkan** menimpa semua data setelah konfirmasi, lalu app dimulai ulang. Cadangan dari versi lama dimigrasikan; cadangan dari versi yang lebih baru, atau file yang rusak, ditolak tanpa mengubah apa pun. Kalau database yang sekarang rusak sehingga salinannya tidak bisa dipulihkan, Lembar bertanya sekali lagi sebelum menimpanya. Di instalasi baru, buka **Sumber** dan beri izin ulang untuk folder yang sama.
 
-Lembar juga membuat salinan sendiri sebelum pemulihan dan sebelum migrasi skema, masing-masing 3 yang terakhir, di `files/backup/copies`. Salinan itu hilang kalau app dihapus: simpan dulu lewat layar yang sama sebelum turun versi.
+Lembar juga membuat salinan sendiri sebelum pemulihan dan sebelum migrasi skema, masing-masing 3 yang terakhir, di `files/backup/copies`. Salinan database yang rusak disimpan terpisah (hanya 1) dan tidak bisa dipulihkan. Salinan itu hilang kalau app dihapus: simpan dulu lewat layar yang sama sebelum turun versi.
 
 ## Arti kata dan jaringan
 

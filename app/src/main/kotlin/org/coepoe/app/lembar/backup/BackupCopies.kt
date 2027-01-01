@@ -12,6 +12,9 @@ import java.io.File
 /** Of each [BackupCopy.Reason]. A wrong backup and a second try still leave the data from before both. */
 private const val KEPT_COPIES = 3
 
+/** Inside a restore. */
+private const val ADDED_COPY = "copy"
+
 /** A backup that the app made by itself, in its own storage. */
 data class BackupCopy(
     val file: File,
@@ -23,18 +26,22 @@ data class BackupCopy(
         internal val prefix: String,
     ) {
         RESTORE("restore-"),
+
+        /** As [RESTORE], of a damaged database: the app refuses to restore it. */
+        DAMAGED("damaged-"),
         UPGRADE("upgrade-"),
     }
 }
+
+/** Null for a file that is no copy. */
+internal fun reasonOf(copy: File) = BackupCopy.Reason.entries.find { copy.name.startsWith(it.prefix) }
 
 internal fun listCopies(context: Context): List<BackupCopy> =
     copyDirectory(context)
         .listFiles()
         .orEmpty()
         .mapNotNull { file ->
-            BackupCopy.Reason.entries
-                .find { file.name.startsWith(it.prefix) }
-                ?.let { BackupCopy(file, it, file.lastModified(), file.length()) }
+            reasonOf(file)?.let { BackupCopy(file, it, file.lastModified(), file.length()) }
         }.sortedByDescending { it.createdAt }
 
 /** Moves [backup] to the copies, under a [name] that replaces the same one, and deletes the oldest. */
@@ -47,8 +54,45 @@ internal fun keepCopy(
     backup.sync()
     val copy = File(copyDirectory(context), "${reason.prefix}$name.zip")
     moveTo(backup, copy)
+    deleteOldCopies(context, copy)
+}
+
+/**
+ * Puts [backup], of the data that [restore] will replace, into it. It becomes one of the copies only when that has
+ * happened, so that attempts that fail neither add copies nor push out older ones.
+ */
+internal fun addCopy(
+    restore: File,
+    backup: File,
+    damaged: Boolean,
+) {
+    // One damaged copy is enough: the next one gets the same name.
+    val (reason, name) =
+        if (damaged) {
+            BackupCopy.Reason.DAMAGED to "library"
+        } else {
+            BackupCopy.Reason.RESTORE to "${System.currentTimeMillis()}"
+        }
+    moveTo(backup, File(restore, "$ADDED_COPY/${reason.prefix}$name.zip"))
+}
+
+/** Moves the copy of [addCopy], if there is one and it is still there, to the others. */
+internal fun keepAddedCopy(
+    context: Context,
+    restore: File,
+    move: (File, File) -> Unit,
+) = File(restore, ADDED_COPY).listFiles().orEmpty().forEach {
+    val copy = File(copyDirectory(context), it.name)
+    move(it, copy)
+    deleteOldCopies(context, copy)
+}
+
+private fun deleteOldCopies(
+    context: Context,
+    newest: File,
+) {
     // Not by time alone: the clock may have been set back.
-    listCopies(context).filter { it.reason == reason && it.file != copy }.drop(KEPT_COPIES - 1).forEach {
+    listCopies(context).filter { it.reason == reasonOf(newest) && it.file != newest }.drop(KEPT_COPIES - 1).forEach {
         if (!it.file.delete()) Timber.w("cannot delete an old copy")
     }
 }

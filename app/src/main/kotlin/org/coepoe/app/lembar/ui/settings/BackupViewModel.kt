@@ -17,6 +17,7 @@ import org.coepoe.app.lembar.backup.Backups
 import org.coepoe.app.lembar.backup.DamagedDatabaseException
 import org.coepoe.app.lembar.backup.IncompleteBackupException
 import org.coepoe.app.lembar.backup.UnusableBackupException
+import org.coepoe.app.lembar.backup.reasonOf
 import timber.log.Timber
 import java.io.File
 import javax.inject.Inject
@@ -63,7 +64,13 @@ class BackupViewModel
             target: Uri,
         ) = run(R.string.backup_save_failed) {
             val checked = if (copy == null) backups.create(target) else backups.save(copy, target)
-            showMessage(if (checked) R.string.backup_saved else R.string.backup_saved_unchecked)
+            showMessage(
+                when {
+                    copy != null && reasonOf(copy) == BackupCopy.Reason.DAMAGED -> R.string.backup_saved_damaged
+                    checked -> R.string.backup_saved
+                    else -> R.string.backup_saved_unchecked
+                },
+            )
         }
 
         /** Does not return when it works: the app starts again. */

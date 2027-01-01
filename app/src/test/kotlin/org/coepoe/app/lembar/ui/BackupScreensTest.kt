@@ -3,6 +3,8 @@ package org.coepoe.app.lembar.ui
 import android.app.Activity
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -95,6 +97,22 @@ class BackupScreensTest : AppScreens() {
         }
         assertFalse(waitingRestore(app).exists())
         assertFalse(copyDirectory(app).exists())
+    }
+
+    @Test
+    fun `damaged copy can be saved, not restored, and is not called a backup`() {
+        Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = folder.root
+        val copy = File(copyDirectory(RuntimeEnvironment.getApplication()), "damaged-library.zip")
+        checkNotNull(copy.parentFile).mkdirs()
+        copy.writeText("x")
+        ActivityScenario.launch(MainActivity::class.java).use {
+            click("Settings")
+            awaitText("Damaged library, cannot be restored")
+            val action = hasContentDescription("Damaged library", substring = true)
+            compose.onNode(action).assert(hasContentDescription("Save", substring = true)).performClick()
+            it.pick(Intent.ACTION_CREATE_DOCUMENT, "copy.zip")
+            awaitText("Copy of the damaged library handed over. It is not a usable backup: Lembar cannot restore it.")
+        }
     }
 
     private fun assertToldOnce(

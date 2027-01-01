@@ -79,18 +79,23 @@ private fun maxBytes(entry: String): Long? =
         else -> null
     }
 
-/** [database] is a copy that nothing writes to, of version [schema]. */
+/** [database] is a copy that nothing writes to, of version [schema]. [target] is in a work directory. */
 internal fun writeBackup(
     context: Context,
     database: File,
     schema: Int,
     target: File,
 ) {
+    // A copy, as what is checked must be what is written.
+    val preferences = File(target.parentFile, "checked.preferences_pb")
+    openUnlessGone(File(context.filesDir, PREFERENCES))?.use { Files.copy(it, preferences.toPath()) }
     ZipOutputStream(target.outputStream().buffered()).use { zip ->
         zip.putNextEntry(ZipEntry(MANIFEST))
         val manifest = Manifest(FORMAT, schema, BuildConfig.VERSION_NAME, System.currentTimeMillis())
         zip.write(JSON.encodeToString(manifest).toByteArray())
-        BACKED_UP_DIRECTORIES.flatMap { namesIn(context.filesDir, it) }.forEach { name ->
+        // Without damaged ones: a restore would refuse the whole backup, and the app itself replaces them by none.
+        if (preferences.exists() && areSound(preferences)) preferences.inputStream().use { zip.write(PREFERENCES, it) }
+        BACKED_UP_DIRECTORIES.flatMap { namesIn(context.filesDir, it) }.filter { it != PREFERENCES }.forEach { name ->
             openUnlessGone(File(context.filesDir, name))?.use { zip.write(name, it) }
         }
         // Last, so that it is missing from a backup that was cut off.

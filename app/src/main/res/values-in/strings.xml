@@ -146,6 +146,7 @@
     <string name="backup_copies">Salinan di dalam app</string>
     <string name="backup_copies_hint">Dibuat otomatis oleh Lembar, dan hanya beberapa yang terakhir disimpan. Salinan ini hilang kalau app dihapus, jadi simpan yang penting di tempat lain.</string>
     <string name="backup_copy_restore">Sebelum pemulihan</string>
+    <string name="backup_copy_damaged">Pustaka rusak, tidak bisa dipulihkan</string>
     <string name="backup_copy_upgrade">Sebelum pembaruan app</string>
     <string name="backup_copy_details">%1$s · %2$s</string>
     <string name="backup_save">Simpan</string>
@@ -159,6 +160,7 @@
     <string name="backup_restore_failed">Cadangan gagal dipulihkan. Tidak ada yang berubah. Periksa ruang kosong, lalu coba lagi.</string>
     <string name="backup_unusable">File ini rusak atau bukan cadangan Lembar. Tidak ada yang berubah.</string>
     <string name="backup_newer">Cadangan ini dari versi Lembar yang lebih baru. Perbarui app dulu. Tidak ada yang berubah.</string>
+    <string name="backup_saved_damaged">Salinan pustaka yang rusak sudah diserahkan. Ini bukan cadangan yang bisa dipakai: Lembar tidak bisa memulihkannya.</string>
     <string name="backup_saved_unchecked">Cadangan sudah diserahkan, tetapi tidak bisa dibaca ulang. Cek file itu di sana sebelum mengandalkannya.</string>
     <string name="backup_incomplete">Pencadangan gagal, dan file yang dipilih sekarang bukan cadangan yang bisa dipakai. Simpan ke file lain.</string>
     <string name="backup_database_damaged">Database pustaka rusak, jadi cadangan tidak dibuat. Cadangan lama tetap bisa dipulihkan.</string>

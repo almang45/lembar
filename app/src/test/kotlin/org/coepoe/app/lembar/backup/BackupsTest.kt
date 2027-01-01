@@ -369,23 +369,18 @@ class BackupsTest {
         return zip
     }
 
-    private fun assertOlderVersionIsUpgraded(version: Int) =
-        runBlocking {
-            backupOfVersion(version)
-            backups.restore(target)
-            restartApp()
-            assertEquals("Judul", db.bookDao().get("b1")?.title)
-            assertEquals(0.5, checkNotNull(db.readingProgressDao().get("b1")).percent, 0.0)
+    @Test
+    fun `backup of every older version is upgraded on a clean install`() =
+        (1 until SCHEMA_VERSION).forEach { version ->
+            runBlocking {
+                reinstall()
+                backupOfVersion(version)
+                backups.restore(target)
+                restartApp()
+                assertEquals("$version", "Judul", db.bookDao().get("b1")?.title)
+                assertEquals("$version", 0.5, checkNotNull(db.readingProgressDao().get("b1")).percent, 0.0)
+            }
         }
-
-    @Test
-    fun `backup of version 1 is upgraded`() = assertOlderVersionIsUpgraded(1)
-
-    @Test
-    fun `backup of version 2 is upgraded`() = assertOlderVersionIsUpgraded(2)
-
-    @Test
-    fun `backup of version 3 is upgraded`() = assertOlderVersionIsUpgraded(3)
 
     /** The backup with each entry replaced by what [change] makes of it; null leaves it out. */
     private fun changed(
@@ -533,10 +528,10 @@ class BackupsTest {
             provider.failure = null
             // A file where the directory of the copies should be.
             data("backup/copies").writeText("")
-            val error = assertThrows(IOException::class.java) { runBlocking { backups.restore(target) } }
-            assertFalse(error is UnusableBackupException)
-
-            assertFalse(restartApp())
+            backups.restore(target)
+            db.close()
+            assertTrue(finishRestore(app).isFailure)
+            db = DatabaseModule.database(app)
             assertHolds("a", coverPath = "/data/user/10/other/files/thumbs/a-$COVER")
         }
 
@@ -551,6 +546,78 @@ class BackupsTest {
                 runBlocking { backups.save(data("backup/copies/gone.zip"), target) }
             }
             assertEquals("an earlier backup", zip.readText())
+        }
+
+    @Test
+    fun `empty document goes when nothing can be written`() =
+        runBlocking {
+            provider.failure = FileNotFoundException("offline")
+            zip.writeText("")
+            assertThrows(FileNotFoundException::class.java) { runBlocking { backups.create(target) } }
+            assertFalse(zip.exists())
+        }
+
+    @Test
+    fun `damaged preferences are left out of a backup`() =
+        runBlocking {
+            fill("a")
+            val good = data(PREFERENCES).readBytes()
+            onPreferences { store -> store.edit { it[stringPreferencesKey("reader_scroll")] = "x" } }
+            val wrongType = data(PREFERENCES).readBytes()
+            onPreferences { store -> store.edit { it[stringPreferencesKey("reader_imported_font")] = "x" } }
+            val noFont = data(PREFERENCES).readBytes()
+            listOf("x".toByteArray(), good.copyOf(good.size - 1), wrongType, noFont).forEach { damaged ->
+                data(PREFERENCES).writeBytes(damaged)
+                assertTrue(backups.create(target))
+                assertFalse(PREFERENCES in entries(zip))
+
+                backups.restore(target)
+                assertTrue(restartApp())
+                assertNull(preference())
+                assertEquals("a", db.bookDao().get("a")?.title)
+                assertFalse(PREFERENCES in entries(backups.copies().first().file))
+            }
+        }
+
+    private fun oldCopies() =
+        (1..3).map { time ->
+            val copy = folder.newFile().apply { setLastModified(time * 1_000L) }
+            keepCopy(app, copy, BackupCopy.Reason.RESTORE, "$time")
+            "restore-$time.zip"
+        }
+
+    @Test
+    fun `damaged copy is the only one and pushes out no sound one`() =
+        runBlocking {
+            val sound = oldCopies()
+            fill("a")
+            backups.create(target)
+            repeat(2) {
+                damage()
+                backups.restore(target, evenIfDamaged = true)
+                assertTrue(restartApp())
+            }
+            assertEquals((sound + "damaged-library.zip").toSet(), data("backup/copies").list()?.toSet())
+        }
+
+    @Test
+    fun `only a restore that was applied adds a copy and deletes an old one`() =
+        runBlocking {
+            val sound = oldCopies().toSet()
+            fill("a")
+            backups.create(target)
+            repeat(3) {
+                backups.restore(target)
+                db.close()
+                assertTrue(finishWith(it to IOException("step")).first?.isFailure == true)
+                db = DatabaseModule.database(app)
+                assertEquals(sound, data("backup/copies").list()?.toSet())
+            }
+            backups.restore(target)
+            assertEquals(sound, data("backup/copies").list()?.toSet())
+            restartApp()
+            val names = backups.copies().map { it.file.name }
+            assertEquals(3 to setOf("restore-2.zip", "restore-3.zip"), names.size to names.toSet().intersect(sound))
         }
 
     @Test
@@ -618,6 +685,8 @@ class BackupsTest {
             backups.create(target)
             damage()
 
+            // As the picker makes it.
+            File(folder.root, "other.zip").createNewFile()
             val other = "content://org.example.files/other.zip".toUri()
             assertThrows(DamagedDatabaseException::class.java) { runBlocking { backups.create(other) } }
             assertFalse(File(folder.root, "other.zip").exists())
@@ -629,13 +698,9 @@ class BackupsTest {
             backups.restore(target, evenIfDamaged = true)
             restartApp()
             assertHolds("a")
-            val copy =
-                backups
-                    .copies()
-                    .single()
-                    .file
-                    .toUri()
-            assertThrows(UnusableBackupException::class.java) { runBlocking { backups.restore(copy) } }
+            val copy = backups.copies().single()
+            assertEquals(BackupCopy.Reason.DAMAGED, copy.reason)
+            assertThrows(UnusableBackupException::class.java) { runBlocking { backups.restore(copy.file.toUri()) } }
             Unit
         }
 
@@ -810,7 +875,7 @@ class BackupsTest {
                 assertEquals(step, name == "b", failureMark(app).exists())
                 assertEquals(
                     step,
-                    listOf("copies"),
+                    if (name == "a") listOf("copies") else emptyList(),
                     data("backup").list()?.toList().orEmpty() - listOf("work", "failed"),
                 )
                 db = DatabaseModule.database(app)

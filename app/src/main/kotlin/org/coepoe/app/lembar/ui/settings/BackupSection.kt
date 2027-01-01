@@ -131,6 +131,7 @@ private fun CopyRow(
         stringResource(
             when (copy.reason) {
                 BackupCopy.Reason.RESTORE -> R.string.backup_copy_restore
+                BackupCopy.Reason.DAMAGED -> R.string.backup_copy_damaged
                 BackupCopy.Reason.UPGRADE -> R.string.backup_copy_upgrade
             },
         )
@@ -146,8 +147,8 @@ private fun CopyRow(
         },
         trailingContent = {
             Row {
-                val actions = listOf(R.string.backup_save to onSave, R.string.backup_restore to onRestore)
-                actions.forEach { (label, onClick) ->
+                val restore = (R.string.backup_restore to onRestore).takeIf { copy.reason != BackupCopy.Reason.DAMAGED }
+                listOfNotNull(R.string.backup_save to onSave, restore).forEach { (label, onClick) ->
                     val action = stringResource(label)
                     val description = stringResource(R.string.backup_named, action, reason, time)
                     TextButton(onClick, Modifier.semantics { contentDescription = description }) { Text(action) }

@@ -8,7 +8,9 @@ import android.provider.DocumentsContract
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.coepoe.app.lembar.source.LocalFolders
 import timber.log.Timber
 import java.io.File
@@ -47,6 +49,27 @@ internal suspend fun writeDocument(
         }
     mark.delete()
     return checked
+}
+
+/** The picker has made the document [target] already: when [block] fails and it was empty all the time, it goes. */
+@Suppress("TooGenericExceptionCaught")
+internal suspend fun <T> deletingEmpty(
+    resolver: ContentResolver,
+    folders: LocalFolders,
+    target: Uri,
+    block: suspend () -> T,
+): T {
+    // Before, as opening it empties also a file that had content. An unknown size may be one.
+    val isNew = folders.findStamp(target)?.size == 0L
+    try {
+        return block()
+    } catch (e: Exception) {
+        // Also when the user has left the screen.
+        withContext(NonCancellable) {
+            if (isNew && folders.findStamp(target)?.size == 0L) delete(resolver, target)
+        }
+        throw e
+    }
 }
 
 /** At the start of the process: a backup that is being written now was cut off. */

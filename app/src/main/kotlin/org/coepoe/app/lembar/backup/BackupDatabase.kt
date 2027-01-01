@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.coepoe.app.lembar.cover.coverDirectory
 import org.coepoe.app.lembar.data.DATABASE_NAME
 import org.coepoe.app.lembar.data.LembarDatabase
@@ -24,6 +25,7 @@ import org.coepoe.app.lembar.data.SourceState
 import org.coepoe.app.lembar.data.addLembarMigrations
 import org.coepoe.app.lembar.font.ImportedFont
 import org.coepoe.app.lembar.source.LocalFolders
+import timber.log.Timber
 import java.io.File
 
 private const val IMPORTED_FONT = "reader_imported_font"
@@ -98,6 +100,18 @@ internal suspend fun prepareData(
         db.close()
     }
 }
+
+/** Whether a restore would accept the [preferences]. */
+@Suppress("TooGenericExceptionCaught")
+internal fun areSound(preferences: File): Boolean =
+    try {
+        runBlocking { checkPreferences(preferences) }
+        true
+    } catch (e: Exception) {
+        if (e !is UnusableBackupException && !isDamage(e)) throw e
+        Timber.w("damaged preferences: %s", e.javaClass.simpleName)
+        false
+    }
 
 /** The app itself would replace damaged preferences by none. */
 private suspend fun checkPreferences(file: File) {

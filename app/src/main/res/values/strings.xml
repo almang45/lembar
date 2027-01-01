@@ -149,6 +149,7 @@
     <string name="backup_copies">Copies in the app</string>
     <string name="backup_copies_hint">Lembar makes these by itself and keeps the last few. They are lost when the app is uninstalled, so save those you need elsewhere.</string>
     <string name="backup_copy_restore">Before a restore</string>
+    <string name="backup_copy_damaged">Damaged library, cannot be restored</string>
     <string name="backup_copy_upgrade">Before an app update</string>
     <string name="backup_copy_details">%1$s · %2$s</string>
     <string name="backup_save">Save</string>
@@ -162,6 +163,7 @@
     <string name="backup_restore_failed">The backup could not be restored. Nothing was changed. Check the free space and try again.</string>
     <string name="backup_unusable">This file is damaged or is no backup of Lembar. Nothing was changed.</string>
     <string name="backup_newer">This backup comes from a newer version of Lembar. Update the app first. Nothing was changed.</string>
+    <string name="backup_saved_damaged">Copy of the damaged library handed over. It is not a usable backup: Lembar cannot restore it.</string>
     <string name="backup_saved_unchecked">Backup handed over, but it could not be read back. Check the file there before you rely on it.</string>
     <string name="backup_incomplete">The backup failed, and the file you chose is not a usable backup now. Save to another file.</string>
     <string name="backup_database_damaged">The library database is damaged, so no backup was made. You can restore an earlier backup.</string>

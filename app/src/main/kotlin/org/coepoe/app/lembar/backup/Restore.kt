@@ -53,6 +53,7 @@ internal fun finishRestore(
         else -> {
             try {
                 currentData(context).forEach { replace(it, waiting, move) }
+                keepAddedCopy(context, waiting, move)
                 failureMark(context).delete()
                 discard(context, waiting, move)
                 Result.success(true)
