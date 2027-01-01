@@ -134,6 +134,9 @@ class BackupScreensTest : AppScreens() {
             )
         }
         ActivityScenario.launch(MainActivity::class.java).use {
+            awaitText(
+                "Lembar cannot open some of your folders. Check them under Sources. Your books and progress are kept.",
+            )
             click("Open sources")
             awaitText("Grant access again")
         }

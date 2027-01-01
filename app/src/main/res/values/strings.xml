@@ -141,7 +141,7 @@
     <string name="edit_save">Save</string>
     <string name="edit_error_cover">That image cannot be used as a cover.</string>
     <string name="edit_error_no_picker">This device has no image picker.</string>
-    <string name="home_folder_lost">Lembar cannot open some of your folders. Give access to them again under Sources. Your books and progress are kept.</string>
+    <string name="home_folder_lost">Lembar cannot open some of your folders. Check them under Sources. Your books and progress are kept.</string>
     <string name="backup_title">Backup</string>
     <string name="backup_hint">One file with your library, reading positions, bookmarks, settings, imported font and covers. The books themselves are not in it. It is not encrypted: it holds book titles, folder names and the text of bookmarks, readable for anyone who gets the file.</string>
     <string name="backup_create">Back up</string>

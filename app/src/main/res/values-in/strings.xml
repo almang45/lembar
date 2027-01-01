@@ -138,7 +138,7 @@
     <string name="edit_save">Simpan</string>
     <string name="edit_error_cover">Gambar itu tidak bisa dipakai sebagai sampul.</string>
     <string name="edit_error_no_picker">Perangkat ini tidak punya pemilih gambar.</string>
-    <string name="home_folder_lost">Sebagian folder tidak bisa dibuka. Beri izin ulang di Sumber. Buku dan progres tetap tersimpan.</string>
+    <string name="home_folder_lost">Sebagian folder tidak bisa dibuka. Periksa di Sumber. Buku dan progres tetap tersimpan.</string>
     <string name="backup_title">Cadangan</string>
     <string name="backup_hint">Satu file berisi pustaka, posisi baca, penanda, setelan, font impor, dan sampul. File bukunya tidak ikut. Isinya tidak dienkripsi: judul buku, nama folder, dan teks penanda bisa dibaca siapa pun yang mendapat file itu.</string>
     <string name="backup_create">Cadangkan</string>
