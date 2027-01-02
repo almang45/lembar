@@ -102,7 +102,7 @@ private fun ReaderContent(
     var sheet by rememberSaveable { mutableStateOf<OpenSheet?>(null) }
     var chromeWanted by rememberSaveable { mutableStateOf(true) }
     val ready = state as? ReaderState.Ready
-    val page = remember(ready, shownSettings?.fixed) { ShownPage() }
+    val (page, pageSettings) = rememberPlacedPage(ready, shownSettings)
     val highlight by search.shown.collectAsStateWithLifecycle()
     // Without pages there is nothing to tap that would bring the chrome back.
     val chromeVisible = chromeWanted || ready == null
@@ -116,7 +116,7 @@ private fun ReaderContent(
         Box {
             ReaderPages(
                 state = state,
-                settings = shownSettings,
+                settings = pageSettings,
                 viewModel = viewModel,
                 page = page,
                 onOpenSources = onOpenSources,

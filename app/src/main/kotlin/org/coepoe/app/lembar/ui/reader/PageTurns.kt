@@ -186,6 +186,7 @@ internal class PageTurner(
         // Before the bars go.
         val covered = page.covered(by)
         onTurn()
+        page.start = null
         turning = page.navigator?.run { lifecycleScope.launch { turn(publication, page.steps, by, covered) } }
     }
 }

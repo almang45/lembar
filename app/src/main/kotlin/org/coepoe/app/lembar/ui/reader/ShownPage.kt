@@ -25,10 +25,15 @@ private const val HIGHLIGHT = "search"
 /** Readium makes it transparent, so that it suits every theme. */
 private const val HIGHLIGHT_TINT = 0xFFFFC107.toInt()
 
-/** Answers questions about the text that a [NovelReader] shows, and marks it. */
+/**
+ * Answers questions about the text that a [NovelReader] shows, and marks it. The page goes to [start] once it has
+ * loaded; null stays where the navigator starts.
+ */
 @OptIn(ExperimentalReadiumApi::class)
 @Stable
-class ShownPage {
+class ShownPage(
+    internal var start: Locator? = null,
+) {
     internal var navigator by mutableStateOf<EpubNavigatorFragment?>(null)
 
     /** Grows each time the page has come to rest. */
@@ -70,6 +75,7 @@ class ShownPage {
         by: Int,
     ) {
         touched = false
+        start = null
         navigator?.stepChapter(publication, steps, by)
     }
 

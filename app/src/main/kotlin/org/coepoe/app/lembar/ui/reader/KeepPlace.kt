@@ -13,15 +13,15 @@ import timber.log.Timber
 private const val KEEP_TIMEOUT_MS = 300L
 
 /** Long, as a slow page that is given up on does not report its new progression. */
-private const val RESTORE_TIMEOUT_MS = 5_000L
+internal const val RESTORE_TIMEOUT_MS = 5_000L
 
 /** Two frames: Readium itself corrects the page one frame after a new layout. */
-private const val SETTLE_MS = 32L
+internal const val SETTLE_MS = 32L
 
 internal const val FONT_STATUS = "document.fonts.status"
 
 /** As JSON. */
-private const val FONTS_LOADING = "\"loading\""
+internal const val FONTS_LOADING = "\"loading\""
 
 internal const val PAGE_VALUES = """
   const root = document.documentElement;
