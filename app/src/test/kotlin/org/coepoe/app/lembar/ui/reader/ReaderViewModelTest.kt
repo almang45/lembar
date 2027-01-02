@@ -187,6 +187,9 @@ class ReaderViewModelTest {
         locations = Locator.Locations(progression = progression, totalProgression = totalProgression),
     )
 
+    /** While reading. */
+    private fun ReaderViewModel.onLocatorChanged(locator: Locator) = onLocatorChanged(locator, moved = true)
+
     private suspend fun awaitSaved(locator: Locator) =
         withTimeout(TIMEOUT_MS) {
             while (db.readingProgressDao().get("b1")?.locatorJson != locator.toJSON().toString()) {
@@ -430,6 +433,153 @@ class ReaderViewModelTest {
             viewModel.onPause()
             delay(1_000)
             assertEquals(0.8, db.readingProgressDao().get("b1")?.percent)
+        }
+
+    /** Closing the screen starts the write at once, so that it is known here right after. */
+    private class RecordedProgress(
+        private val dao: ReadingProgressDao,
+    ) : ReadingProgressDao by dao {
+        val written = mutableListOf<ReadingProgressEntity>()
+
+        override suspend fun upsert(progress: ReadingProgressEntity) {
+            written += progress
+            dao.upsert(progress)
+        }
+    }
+
+    /** Opens a book that has only two of its four chapters for now, and was left in the last one. */
+    private suspend fun openedShorter(
+        stored: Locator,
+        progress: ReadingProgressDao,
+    ): ReaderViewModel {
+        writeBook(epub(METADATA, chapters = 2, cover = null))
+        insertBook("$FILES/book.epub")
+        db.readingProgressDao().upsert(
+            ReadingProgressEntity("b1", stored.toJSON().toString(), percent = 0.8, updatedAt = 1, tocNumber = 4),
+        )
+        val viewModel = viewModel(progress = progress)
+        assertTrue(viewModel.opened() is ReaderState.Ready)
+        assertEquals(Url("chapter_00002.xhtml"), viewModel.locator.value?.href)
+        return viewModel
+    }
+
+    @Test
+    fun `place in a chapter that is missing for a while comes back`() =
+        runBlocking {
+            val stored = locator("chapter_00004.xhtml", totalProgression = 0.8)
+            val progress = RecordedProgress(db.readingProgressDao())
+            val viewModel = openedShorter(stored, progress)
+            val first = viewModel.state.value
+
+            // The page reports the nearest screen once it has loaded.
+            val shown = locator("chapter_00002.xhtml", progression = 0.55)
+            viewModel.onLocatorChanged(shown, moved = false)
+            viewModel.onEntryChanged(TocPosition(2, 2, "Two"))
+            assertEquals(shown, viewModel.locator.value)
+            viewModel.onPause()
+            assertEquals(emptyList<ReadingProgressEntity>(), progress.written)
+
+            writeBook(epub(METADATA, chapters = 4, cover = null))
+            viewModel.onResume()
+            withTimeout(TIMEOUT_MS) { viewModel.state.first { it is ReaderState.Ready && it !== first } }
+            assertEquals(stored, viewModel.locator.value)
+        }
+
+    @Test
+    fun `moving on from the nearest place stores the new one`() =
+        runBlocking {
+            val stored = locator("chapter_00004.xhtml", totalProgression = 0.8)
+            val target = locator("chapter_00001.xhtml", progression = 0.2)
+            val nextPage = locator("chapter_00002.xhtml", progression = 0.9)
+            val moves =
+                listOf<Pair<Locator, (ReaderViewModel) -> Unit>>(
+                    nextPage to { it.onLocatorChanged(nextPage) },
+                    target to { it.jumpTo(target) },
+                )
+            moves.forEach { (place, move) ->
+                db.clearAllTables()
+                val viewModel = openedShorter(stored, db.readingProgressDao())
+                viewModel.onLocatorChanged(locator("chapter_00002.xhtml", progression = 0.55), moved = false)
+                move(viewModel)
+                viewModel.onPause()
+                awaitSaved(place)
+            }
+        }
+
+    @Test
+    fun `asked place in a chapter that is missing for a while is stored, not the nearest one`() =
+        runBlocking {
+            val stored = locator("chapter_00001.xhtml", totalProgression = 0.1)
+            val bookmark = locator("chapter_00004.xhtml", totalProgression = 0.8)
+            val fromOutside = mapOf("locatorJson" to bookmark.toJSON().toString())
+            for (route in listOf(fromOutside, emptyMap())) {
+                db.clearAllTables()
+                writeBook(epub(METADATA, chapters = 2, cover = null))
+                insertBook("$FILES/book.epub")
+                val json = stored.toJSON().toString()
+                val progress = ReadingProgressEntity("b1", json, percent = 0.1, updatedAt = 1, tocNumber = 1)
+                db.readingProgressDao().upsert(progress)
+                val savedState = SavedStateHandle(mapOf("id" to "b1", "title" to "Judul") + route)
+                val viewModel = viewModel(savedState = savedState)
+                val first = viewModel.opened()
+                if (route.isEmpty()) viewModel.jumpTo(bookmark)
+                assertEquals(Url("chapter_00002.xhtml"), viewModel.locator.value?.href)
+                viewModel.onLocatorChanged(locator("chapter_00002.xhtml", progression = 0.55), moved = false)
+                viewModel.onEntryChanged(TocPosition(2, 2, "Two"))
+                viewModel.onPause()
+                awaitSaved(bookmark)
+                assertNull(db.readingProgressDao().get("b1")?.tocNumber)
+
+                writeBook(epub(METADATA, chapters = 4, cover = null))
+                viewModel.onResume()
+                withTimeout(TIMEOUT_MS) { viewModel.state.first { it is ReaderState.Ready && it !== first } }
+                assertEquals(bookmark, viewModel.locator.value)
+            }
+        }
+
+    @Test
+    fun `position that could not be read is not overwritten`() =
+        runBlocking {
+            writeBook(epub(METADATA, chapters = 3, cover = null))
+            insertBook("$FILES/book.epub")
+            val progress = RecordedProgress(db.readingProgressDao())
+            val unreadable =
+                object : ReadingProgressDao by progress {
+                    override suspend fun get(bookId: String) = throw SQLiteException("busy")
+                }
+            val viewModel = viewModel(progress = unreadable)
+            assertTrue(viewModel.opened() is ReaderState.Ready)
+            viewModel.onLocatorChanged(locator("chapter_00001.xhtml"))
+            viewModel.onPause()
+            assertEquals(emptyList<ReadingProgressEntity>(), progress.written)
+        }
+
+    @Test
+    fun `damaged position is overwritten`() =
+        runBlocking {
+            writeBook(epub(METADATA, chapters = 3, cover = null))
+            insertBook("$FILES/book.epub")
+            db.readingProgressDao().upsert(ReadingProgressEntity("b1", "damaged", percent = 0.5, updatedAt = 1))
+            val viewModel = viewModel()
+            viewModel.opened()
+            val position = locator("chapter_00002.xhtml")
+            viewModel.onLocatorChanged(position)
+            viewModel.onPause()
+            awaitSaved(position)
+        }
+
+    @Test
+    fun `late report after a failure does not change the position`() =
+        runBlocking {
+            writeBook(epub(METADATA, chapters = 3, cover = null))
+            insertBook("$FILES/book.epub")
+            val viewModel = viewModel()
+            viewModel.opened()
+            val position = locator("chapter_00002.xhtml")
+            viewModel.onLocatorChanged(position)
+            viewModel.onAccessLost()
+            viewModel.onLocatorChanged(locator("chapter_00001.xhtml"))
+            assertEquals(position, viewModel.locator.value)
         }
 
     private companion object {

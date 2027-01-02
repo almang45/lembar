@@ -101,9 +101,12 @@ open class AppScreens {
         compose.onNodeWithContentDescription(name).performClick()
     }
 
-    protected fun addBook(toc: String = TOC) {
+    protected fun addBook(
+        toc: String = TOC,
+        padding: Map<String, Int> = emptyMap(),
+    ) {
         val files = folder.root
-        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 4, cover = null, toc = toc))
+        File(files, "book.epub").writeBytes(epub(METADATA, chapters = 4, cover = null, padding = padding, toc = toc))
         Robolectric.setupContentProvider(FolderProvider::class.java, "org.example.files").root = files
         withDatabase { db ->
             db.sourceDao().insert(SourceEntity("s1", SourceKind.LOCAL_TREE, "Folder", "content://tree/1"))

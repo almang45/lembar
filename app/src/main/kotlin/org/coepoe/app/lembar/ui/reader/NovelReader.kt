@@ -1,16 +1,17 @@
 package org.coepoe.app.lembar.ui.reader
 
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.fragment.app.FragmentManager
@@ -40,6 +41,7 @@ import org.readium.r2.shared.util.content.ContentResolverError
 import org.readium.r2.shared.util.data.ReadError
 import org.readium.r2.shared.util.toUri
 import timber.log.Timber
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /** Far more than a loaded page needs to answer. */
@@ -54,6 +56,8 @@ private const val MAX_SCREENS_BELOW_TOP = 0.5
 /** Of a chapter: less than a line, unless it is a very long one. */
 private const val SAME_PLACE = 0.001
 
+private val TOUCHES = setOf(PointerEventType.Press, PointerEventType.Scroll)
+
 /**
  * The pages of [publication], and the only place that knows Readium's navigator. With [scroll] a chapter scrolls, and
  * a swipe to the side opens the start of the next or previous one; without, Readium turns pages on a swipe. With
@@ -61,6 +65,7 @@ private const val SAME_PLACE = 0.001
  * [volumeKeys] those for volume and media. [onPageTurned] follows. A change of [scroll] or [typography] keeps the
  * place. [initialLocator] is asked only when the navigator is created; null is the beginning. After that, [jumps] are
  * followed. A new [publication], [importedFont] or custom colour needs a new [page], which gets a new navigator.
+ * [onLocatorChanged] also gets whether the reader moved, as the pages move by themselves as well.
  */
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
@@ -74,7 +79,7 @@ fun NovelReader(
     page: ShownPage,
     initialLocator: () -> Locator?,
     jumps: Flow<Locator>,
-    onLocatorChanged: (Locator) -> Unit,
+    onLocatorChanged: (Locator, moved: Boolean) -> Unit,
     onCenterTap: () -> Unit,
     onPageTurned: () -> Unit,
     onAccessLost: () -> Unit,
@@ -90,19 +95,27 @@ fun NovelReader(
 
     key(page) {
         val steps = page.steps
-        val turner = remember { PageTurner(page, publication, { currentOnPageTurned() }, { currentOnCenterTap() }) }
+        val onTurn = {
+            // A key moves the reader like a finger.
+            page.onTouched()
+            currentOnPageTurned()
+        }
+        val turner = remember { PageTurner(page, publication, onTurn, { currentOnCenterTap() }) }
         turner.tapZones = tapZones
         turner.volumeKeys = volumeKeys
         val layout = remember { PageLayout(preferences, steps) }
         val selectionMenu = selectionMenu({ page.navigator }, onDefine)
+        val listener =
+            remember {
+                NavigatorListener(page, { currentOnAccessLost() }, { to, moved -> currentOnLocatorChanged(to, moved) })
+            }
         // Effects run in composition order: the factory is there before AndroidFragment needs it.
-        NavigatorFragments(fragments) {
+        NavigatorFragments(fragments, listener::onChapterLoads) {
             layout.applied = preferences
-            val listener = NavigatorListener(page, { currentOnAccessLost() }, { currentOnLocatorChanged(it) })
             val configuration = navigatorConfiguration(publication, typography, importedFont, selectionMenu)
             navigatorFactory(publication, preferences, initialLocator(), listener, configuration)
         }
-        val touch = Modifier.onTouch { if (page.navigator?.shownPages()?.any() == true) page.touched = true }
+        val touch = Modifier.onTouch { page.onTouched() }
         val swipe =
             Modifier.chapterSwipe(
                 canPan = { page.navigator?.canPan(it) == true },
@@ -123,24 +136,15 @@ fun NovelReader(
             navigator.lifecycleScope.launch {
                 navigator.currentLocator.collect {
                     steps.onReported(publication.readingOrder.indexOfFirstWithHref(it.href))
-                    currentOnLocatorChanged(it)
+                    listener.report(it)
                     if (page.touched && !navigator.overflow.value.scroll) currentOnPageTurned()
                 }
             }
             page.navigator = navigator
         }
-        LaunchedEffect(page.navigator) {
-            val navigator = page.navigator ?: return@LaunchedEffect
-            navigator.goToStart(page)
-            // One after the other: a change that is cut off would lose the place.
-            snapshotFlow { preferences }.collect {
-                if (it == layout.applied) return@collect
-                page.touched = false
-                layout.change(navigator, it)
-            }
-        }
-        FollowJumps(jumps, page, publication, steps)
-        LaunchedEffect(page.settled) { if (!page.barsShown || !page.barFocused) page.navigator?.focusPage() }
+        LaunchedEffect(page.navigator) { page.navigator?.let { layout.follow(it, page) { preferences } } }
+        FollowJumps(jumps, page, publication, steps, listener)
+        LaunchedEffect(listener.rested) { if (!page.barsShown || !page.barFocused) page.navigator?.focusPage() }
         UnusedKeys(turner)
     }
 }
@@ -152,12 +156,14 @@ private fun FollowJumps(
     page: ShownPage,
     publication: Publication,
     steps: ChapterSteps,
+    listener: NavigatorListener,
 ) = LaunchedEffect(page.navigator) {
     val navigator = page.navigator ?: return@LaunchedEffect
     jumps.collect {
         page.start = null
         steps.onJump(publication.readingOrder.indexOfFirstWithHref(it.href))
         navigator.go(it)
+        listener.onJump(it)
     }
 }
 
@@ -169,7 +175,22 @@ private class PageLayout(
 ) {
     private var leftPage: Locator? = null
 
-    suspend fun change(
+    /** Each of the [preferences], once [navigator] is at the start of [page]. */
+    suspend fun follow(
+        navigator: EpubNavigatorFragment,
+        page: ShownPage,
+        preferences: () -> EpubPreferences,
+    ) {
+        navigator.goToStart(page)
+        // One after the other: a change that is cut off would lose the place.
+        snapshotFlow(preferences).collect {
+            if (it == applied) return@collect
+            page.touched = false
+            change(navigator, it)
+        }
+    }
+
+    private suspend fun change(
         navigator: EpubNavigatorFragment,
         preferences: EpubPreferences,
     ) {
@@ -207,9 +228,9 @@ private fun navigatorFactory(
 
 private fun Modifier.onTouch(action: () -> Unit) =
     pointerInput(Unit) {
-        awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            action()
+        awaitPointerEventScope {
+            // The second is of a mouse wheel.
+            while (true) if (awaitPointerEvent(PointerEventPass.Initial).type in TOUCHES) action()
         }
     }
 
@@ -288,17 +309,65 @@ internal suspend fun EpubNavigatorFragment.openChapter(
 internal class NavigatorListener(
     private val page: ShownPage,
     private val onAccessLost: () -> Unit,
-    private val onPageSettled: (Locator) -> Unit,
+    private val onLocatorChanged: (Locator, moved: Boolean) -> Unit,
 ) : EpubNavigatorFragment.Listener,
     EpubNavigatorFragment.PaginationListener {
+    /** Resources that did not load, chapters among them. Filled on a thread of the web view. */
+    private val failed = ConcurrentHashMap.newKeySet<Url>()
+
+    /** Grows each time a page has come to rest, also one that shows an error. */
+    var rested by mutableIntStateOf(0)
+        private set
+
+    private var last: Locator? = null
+
+    /** Whether [last] is from a loaded page. The first one after a load is where that starts, not a move. */
+    private var isPlaced = false
+
+    /** The chapter of the error page shown last, until the reader has moved on from it. */
+    private var error: Url? = null
+
+    /** The chapter is asked for, again if it failed before. */
+    fun onChapterLoads(href: Url) {
+        failed -= href
+    }
+
+    /** The pages are told to go to [target], which they report once they are there. */
+    fun onJump(target: Locator) {
+        last = target
+        page.touched = false
+        isPlaced = false
+        error = null
+    }
+
+    /**
+     * Passes [locator] on, unless it is of the error page that is shown for a chapter that failed. Without a move,
+     * such a chapter then also loads at the place of the error page, and not at that of the reader.
+     */
+    fun report(locator: Locator): Boolean {
+        val isError = locator.href in failed
+        val moved = !isError && isMove(locator)
+        if (!isError) last = locator
+        error = locator.href.takeIf { isError || (it == error && !moved) }
+        if (error == null) onLocatorChanged(locator, moved)
+        return error == null
+    }
+
+    private fun isMove(locator: Locator): Boolean {
+        val before = last ?: return false
+        // Another chapter never comes by itself, but the button for it is no touch of the page.
+        return locator.href != before.href || (isPlaced && page.touched && locator != before)
+    }
+
     /** Also after a jump that did not move the page, which the flow of locators leaves out as nothing new. */
     override fun onPageChanged(
         pageIndex: Int,
         totalPages: Int,
         locator: Locator,
     ) {
-        page.settled++
-        onPageSettled(locator)
+        rested++
+        if (report(locator)) page.settled++
+        isPlaced = locator.href !in failed
     }
 
     /** Called on a thread of the web view. */
@@ -307,6 +376,7 @@ internal class NavigatorListener(
         error: ReadError,
     ) {
         Timber.w("cannot load a part of the book: %s", error.classNames())
+        failed += href
         // Not every Access error: an IO error may pass, and a remote image fails with one, as books stay offline.
         val cause = (error as? ReadError.Access)?.cause
         if (cause is ContentResolverError.Forbidden || cause is ContentResolverError.FileNotFound) onAccessLost()

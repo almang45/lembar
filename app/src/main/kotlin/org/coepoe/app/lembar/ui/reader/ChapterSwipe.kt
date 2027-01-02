@@ -83,6 +83,11 @@ internal class ChapterSwipe(
     }
 }
 
+/** Not while the page is still loading, which moves it as well. */
+internal fun ShownPage.onTouched() {
+    if (navigator?.shownPages()?.any() == true) touched = true
+}
+
 /** Only while scrolling: pages, also those of a fixed layout, are turned by Readium itself. */
 @OptIn(ExperimentalReadiumApi::class)
 internal fun EpubNavigatorFragment.swipeChapter(
