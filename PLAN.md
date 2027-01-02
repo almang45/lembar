@@ -356,7 +356,7 @@ Ditunda ke Later: double-page spread, crop border otomatis, thumbnail strip (I2 
 1. Highlight 4 warna + note lewat Readium Decorations; tambah Highlight dan Note ke menu seleksi yang sudah berisi Define (dictionaryapi.dev), Translate, Copy, Share (#92).
 2. Layar Annotations (global + per buku), export Markdown dan JSON.
 3. Collections, tag, filter library berdasarkan keduanya.
-4. Backup: zip berisi dump JSON semua tabel + preferensi, tanpa rahasia. Restore = timpa setelah konfirmasi, divalidasi versi skema.
+4. Backup: zip berisi salinan file database + preferensi, font impor, dan sampul, tanpa rahasia. Restore = timpa setelah konfirmasi, divalidasi versi skema.
 5. Room: migrasi untuk `highlight`, `collection`, `tag`, tabel silang.
 
 **Test:** round-trip backup → restore, export Markdown, migrasi.

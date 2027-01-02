@@ -24,6 +24,8 @@ private const val MAX_HEIGHT = 960
 private const val WEBP_QUALITY = 80
 private const val QUARTER_TURN = 90f
 
+internal fun coverDirectory(context: Context) = File(context.filesDir, "thumbs")
+
 /**
  * Cover thumbnails as WebP files. They live in filesDir, not cacheDir: an incremental scan skips unchanged
  * files, so a thumbnail evicted by the system would never be made again.
@@ -34,7 +36,7 @@ class CoverStore
     constructor(
         @ApplicationContext context: Context,
     ) {
-        private val directory = File(context.filesDir, "thumbs")
+        private val directory = coverDirectory(context)
 
         // One cover at a time keeps the peak memory of a scan at a single decoded image.
         private val serial = Dispatchers.IO.limitedParallelism(1)

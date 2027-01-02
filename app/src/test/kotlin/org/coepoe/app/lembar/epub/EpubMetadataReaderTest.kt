@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract.Document
 import kotlinx.coroutines.runBlocking
@@ -186,16 +187,42 @@ class EpubMetadataReaderTest {
 internal class FolderProvider : ContentProvider() {
     lateinit var root: File
     val opened = CopyOnWriteArrayList<ParcelFileDescriptor>()
-    var failure: Exception? = null
+    var failure: Throwable? = null
     val queried = CopyOnWriteArrayList<Uri>()
+
+    /** Takes what is written instead of the document, as a provider does whose upload fails. */
+    var lostWrites: File? = null
+    var readFailure: Exception? = null
+
+    /** Empties a document that is opened for writing, and then takes nothing, as on a full disk. */
+    var full = false
+
+    /** As DocumentsProvider does for DocumentsContract.deleteDocument. */
+    override fun call(
+        method: String,
+        arg: String?,
+        extras: Bundle?,
+    ): Bundle? {
+        check(method == "android:deleteDocument")
+        @Suppress("DEPRECATION")
+        val uri = checkNotNull(extras?.getParcelable<Uri>("uri"))
+        check(File(root, checkNotNull(uri.lastPathSegment)).delete())
+        return Bundle()
+    }
 
     override fun openFile(
         uri: Uri,
         mode: String,
     ): ParcelFileDescriptor {
         failure?.let { throw it }
+        if (mode == "r") readFailure?.let { throw it }
+        if (mode != "r" && full) {
+            val file = File(root, checkNotNull(uri.lastPathSegment)).apply { writeBytes(ByteArray(0)) }
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+        val file = lostWrites.takeIf { mode != "r" } ?: File(root, checkNotNull(uri.lastPathSegment))
         return ParcelFileDescriptor
-            .open(File(root, checkNotNull(uri.lastPathSegment)), ParcelFileDescriptor.MODE_READ_ONLY)
+            .open(file, ParcelFileDescriptor.parseMode(mode))
             .also(opened::add)
     }
 

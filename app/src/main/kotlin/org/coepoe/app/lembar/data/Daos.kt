@@ -237,6 +237,10 @@ interface BookLocationDao {
     suspend fun upsertByUri(location: BookLocationEntity) =
         upsert(location.copy(id = findId(location.sourceId, location.uri) ?: location.id))
 
+    /** Makes the next scan read the files of this book again. */
+    @Query("UPDATE book_location SET size = NULL, lastModified = NULL WHERE bookId = :bookId")
+    suspend fun forgetStamps(bookId: String)
+
     @Delete
     suspend fun delete(locations: List<BookLocationEntity>)
 
