@@ -142,16 +142,7 @@ fun NovelReader(
             }
             page.navigator = navigator
         }
-        LaunchedEffect(page.navigator) {
-            val navigator = page.navigator ?: return@LaunchedEffect
-            navigator.goToStart(page)
-            // One after the other: a change that is cut off would lose the place.
-            snapshotFlow { preferences }.collect {
-                if (it == layout.applied) return@collect
-                page.touched = false
-                layout.change(navigator, it)
-            }
-        }
+        LaunchedEffect(page.navigator) { page.navigator?.let { layout.follow(it, page) { preferences } } }
         FollowJumps(jumps, page, publication, steps, listener)
         LaunchedEffect(listener.rested) { if (!page.barsShown || !page.barFocused) page.navigator?.focusPage() }
         UnusedKeys(turner)
@@ -184,7 +175,22 @@ private class PageLayout(
 ) {
     private var leftPage: Locator? = null
 
-    suspend fun change(
+    /** Each of the [preferences], once [navigator] is at the start of [page]. */
+    suspend fun follow(
+        navigator: EpubNavigatorFragment,
+        page: ShownPage,
+        preferences: () -> EpubPreferences,
+    ) {
+        navigator.goToStart(page)
+        // One after the other: a change that is cut off would lose the place.
+        snapshotFlow(preferences).collect {
+            if (it == applied) return@collect
+            page.touched = false
+            change(navigator, it)
+        }
+    }
+
+    private suspend fun change(
         navigator: EpubNavigatorFragment,
         preferences: EpubPreferences,
     ) {
