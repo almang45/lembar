@@ -1,5 +1,7 @@
 package org.coepoe.app.lembar.ui
 
+import android.app.Activity
+import android.content.Intent
 import android.graphics.Rect
 import android.media.AudioManager
 import android.os.Looper
@@ -43,6 +45,7 @@ import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.io.File
 import java.io.IOException
 import java.time.Duration
 import kotlin.concurrent.thread
@@ -53,6 +56,11 @@ private const val LAST_SCREEN = 800
 private const val CHAPTER_WIDTH = 1_200
 
 private const val SCREEN = 100
+
+private const val PARAGRAPH_TOP = 300
+
+private const val PARAGRAPH =
+    """{"href":"#","type":"application/xhtml+xml","locations":{"cssSelector":"p"},"text":{"highlight":"x"}}"""
 
 /** Every scroll by a screen is past its end, and a jump into it moves it. */
 @Implements(WebView::class)
@@ -77,7 +85,7 @@ class OneScreenWebView : LaidOutWebView() {
 
 /** Room for several screens in a chapter. */
 @Implements(WebView::class)
-class ManyScreensWebView : LaidOutWebView() {
+open class ManyScreensWebView : LaidOutWebView() {
     @RealObject
     private lateinit var view: WebView
 
@@ -89,6 +97,27 @@ class ManyScreensWebView : LaidOutWebView() {
         if ("scrollBy" !in script) return
         view.scrollTo(0, view.scrollY + SCREEN)
         callback?.onReceiveValue("true")
+    }
+}
+
+/** Tells a paragraph at the top of the screen, and finds it again further down, as with another font. */
+@Implements(WebView::class)
+class ParagraphWebView : ManyScreensWebView() {
+    @RealObject
+    private lateinit var view: WebView
+
+    @Implementation
+    override fun evaluateJavascript(
+        script: String,
+        callback: ValueCallback<String>?,
+    ) {
+        when {
+            "findFirstVisibleLocator" in script -> callback?.onReceiveValue(PARAGRAPH)
+            "getBoundingClientRect().top / window" in script -> callback?.onReceiveValue("0")
+            "document.fonts.status" in script -> callback?.onReceiveValue("\"loaded\"")
+            "scrollToLocator" in script -> view.scrollTo(0, PARAGRAPH_TOP)
+            else -> super.evaluateJavascript(script, callback)
+        }
     }
 }
 
@@ -433,6 +462,54 @@ class PageTurnScreensTest : AppScreens() {
                     scroll(1f)
                 }
                 scrollPage()
+            },
+        )
+
+    /** Through the sheet, and until the new pages have gone to their start. */
+    private fun ActivityScenario<MainActivity>.importFont() {
+        fun page(): WebView? {
+            var page: WebView? = null
+            onActivity { activity ->
+                val views = activity.window.decorView.allViews
+                page = views.filterIsInstance<WebView>().firstOrNull()
+            }
+            return page
+        }
+        File(folder.root, "font.otf").writeText("OTTO")
+        val before = page()
+        clickIcon("Display")
+        click("Import font (TTF or OTF)")
+        onActivity { activity ->
+            val picker = shadowOf(activity).nextStartedActivityForResult.intent
+            val picked = Intent().setData("content://org.example.files/font.otf".toUri())
+            shadowOf(activity).receiveResult(picker, Activity.RESULT_OK, picked)
+        }
+        compose.waitUntil(TIMEOUT_MS) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            page().let { it != null && it !== before }
+        }
+        compose.runOnUiThread { ShadowDialog.getLatestDialog().onBackPressed() }
+        compose.waitUntilDoesNotExist(hasText("Font size"), TIMEOUT_MS)
+        loadPages()
+        compose.waitUntil(TIMEOUT_MS) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            page()?.scrollY == PARAGRAPH_TOP
+        }
+    }
+
+    @Config(shadows = [ParagraphWebView::class])
+    @Test
+    fun `imported font keeps the place in a missing chapter`() =
+        assertEquals("gone.xhtml" to 0.4, placeAfter { importFont() })
+
+    @Config(shadows = [ParagraphWebView::class])
+    @Test
+    fun `turn after an imported font counts as a move from its paragraph`() =
+        assertEquals(
+            "chapter_00001.xhtml" to 0.4,
+            placeAfter {
+                importFont()
+                tap(390)
             },
         )
 
